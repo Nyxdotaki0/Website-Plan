@@ -3821,6 +3821,7 @@
                 }
     </style>
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
+    <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
 </head>
 <body data-page="profile" data-nv-beta-only-user="true" data-nv-active-only="true">
     <div class="nullverse-stars"></div>
@@ -3984,15 +3985,16 @@
 
         <div class="drawer-card">
             <h4>Restrict Account</h4>
-            <label>Duration Type</label>
-            <select id="restrict-duration-mode">
-                <option value="timed">Timed</option>
+            <label for="restrict-duration">Duration</label>
+            <select id="restrict-duration">
+                <option value="3600">1 hour</option>
+                <option value="43200">12 hours</option>
+                <option value="86400" selected>1 day</option>
+                <option value="259200">3 days</option>
+                <option value="604800">7 days</option>
+                <option value="2592000">30 days</option>
                 <option value="permanent">Permanent</option>
             </select>
-            <div id="restrict-duration-container">
-                <label>Duration in seconds</label>
-                <input id="restrict-duration-seconds" type="number" min="1" placeholder="Example: 3600">
-            </div>
             <label>Reason shown to user</label>
             <input id="restrict-reason" placeholder="Reason for restriction...">
             <button class="button" onclick="applyDrawerModeration('restricted')">Apply Restriction</button>
@@ -4000,15 +4002,16 @@
 
         <div class="drawer-card">
             <h4>Suspend Account</h4>
-            <label>Duration Type</label>
-            <select id="suspend-duration-mode">
-                <option value="timed">Timed</option>
+            <label for="suspend-duration">Duration</label>
+            <select id="suspend-duration">
+                <option value="3600">1 hour</option>
+                <option value="43200">12 hours</option>
+                <option value="86400">1 day</option>
+                <option value="259200" selected>3 days</option>
+                <option value="604800">7 days</option>
+                <option value="2592000">30 days</option>
                 <option value="permanent">Permanent</option>
             </select>
-            <div id="suspend-duration-container">
-                <label>Duration in seconds</label>
-                <input id="suspend-duration-seconds" type="number" min="1" placeholder="Example: 86400">
-            </div>
             <label>Reason shown to user</label>
             <input id="suspend-reason" placeholder="Reason for suspension...">
             <button class="button" onclick="applyDrawerModeration('suspended')">Apply Suspension</button>
@@ -10175,41 +10178,20 @@
             document.getElementById("history-drawer").classList.toggle("open");
         };
 
-        function setupDrawerDurationToggle(modeId, containerId) {
-            const mode = document.getElementById(modeId);
-            const container = document.getElementById(containerId);
+        window.applyDrawerModeration = async function (status) {
+            const prefix = status === "restricted" ? "restrict" : "suspend";
+            const durationValue = document.getElementById(`${prefix}-duration`).value;
+            const reason = document.getElementById(`${prefix}-reason`).value.trim();
 
-            if (!mode || !container) {
+            if (!reason) {
+                showModerationMessage("A moderation reason is required so the user and staff have a clear record.");
                 return;
             }
 
-            function update() {
-                container.style.display = mode.value === "permanent" ? "none" : "block";
-            }
-
-            mode.addEventListener("change", update);
-            update();
-        }
-
-        setupDrawerDurationToggle("restrict-duration-mode", "restrict-duration-container");
-        setupDrawerDurationToggle("suspend-duration-mode", "suspend-duration-container");
-
-        window.applyDrawerModeration = async function (status) {
-            const prefix = status === "restricted" ? "restrict" : "suspend";
-            const mode = document.getElementById(`${prefix}-duration-mode`).value;
-            const seconds = Number(document.getElementById(`${prefix}-duration-seconds`).value);
-            const reason = document.getElementById(`${prefix}-reason`).value.trim();
-
             let expiresAt = null;
-
-            if (mode === "timed") {
-                if (!seconds || seconds < 1) {
-                    showModerationMessage("Enter a valid duration in seconds.");
-                    return;
-                }
-
-                const expiration = new Date();
-                expiration.setSeconds(expiration.getSeconds() + seconds);
+            if (durationValue !== "permanent") {
+                const seconds = Number(durationValue);
+                const expiration = new Date(Date.now() + (seconds * 1000));
                 expiresAt = expiration.toISOString();
             }
 
@@ -10218,10 +10200,20 @@
 
         window.confirmBanAccount = async function () {
             const reason = document.getElementById("ban-reason").value.trim();
+            if (!reason) {
+                showModerationMessage("A ban reason is required.");
+                return;
+            }
+            if (!confirm("Ban this account permanently? You can restore it later from moderation controls.")) return;
             await setAccountStatus("banned", null, reason);
         };
 
         window.setAccountStatus = async function (status, expiresAt = null, reason = "") {
+            if (status !== "active" && !reason.trim()) {
+                showModerationMessage("A moderation reason is required.");
+                return;
+            }
+
             showModerationMessage("Applying moderation action...");
 
             const { error } = await supabase
@@ -10229,7 +10221,7 @@
                 .update({
                     account_status: status,
                     moderation_expires_at: status === "active" ? null : expiresAt,
-                    moderation_reason: status === "active" ? null : reason
+                    moderation_reason: status === "active" ? null : reason.trim()
                 })
                 .eq("id", profile.id);
 
@@ -10238,15 +10230,37 @@
                 return;
             }
 
+            const logReason = status === "active" ? "Account restored by moderation." : reason.trim();
             await supabase
                 .from("moderation_logs")
                 .insert({
                     target_user_id: profile.id,
                     moderator_id: currentUser.id,
                     action: status,
-                    reason: reason || null,
+                    reason: logReason,
                     expires_at: expiresAt
                 });
+
+            const moderationCopy = {
+                restricted: `Your Nullverse account was restricted by moderation. Reason: ${reason.trim()}`,
+                suspended: `Your Nullverse account was suspended by moderation. Reason: ${reason.trim()}`,
+                banned: `Your Nullverse account was banned by moderation. Reason: ${reason.trim()}`,
+                active: "Your Nullverse account moderation status was restored to active."
+            };
+
+            try {
+                if (profile.id !== currentUser.id) {
+                    await createNotification({
+                        recipientId: profile.id,
+                        actorId: currentUser.id,
+                        type: `account_${status}`,
+                        message: moderationCopy[status] || `Your account status changed to ${status}.`,
+                        link: "account-settings.html"
+                    });
+                }
+            } catch (notificationError) {
+                console.warn("Moderation notification could not be sent:", notificationError);
+            }
 
             showModerationMessage(`Account updated to ${status}.`);
 
@@ -10350,5 +10364,6 @@
         };
     </script>
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
+    <script src="nullverse-reporting.js?v=20260827-1" defer></script>
 </body>
 </html>
