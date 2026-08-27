@@ -2,31 +2,63 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Account Restricted - Nullverse</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <title>Account Suspended - Nullverse</title>
+    <script>document.documentElement.setAttribute("data-theme", localStorage.getItem("nullverse-theme") || "void");</script>
     <link rel="stylesheet" href="theme.css?v=25">
+    <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
 </head>
-<body style="margin:0;min-height:100vh;background:var(--page-bg);color:var(--text-primary);font-family:Arial,sans-serif;display:flex;align-items:center;justify-content:center;padding:30px;">
-    <section style="max-width:620px;background:var(--panel-bg);border:1px solid var(--border-color);border-radius:20px;padding:34px;">
+<body class="nv-moderation-state-page">
+    <main class="nv-moderation-state-shell" aria-labelledby="moderation-state-title">
+        <section class="nv-moderation-state-hero">
+            <div class="nv-moderation-state-kicker">Account status · Moderation</div>
+            <h1 id="moderation-state-title">Account Suspended</h1>
+            <p>Your Nullverse account is temporarily suspended. Creating, posting, messaging, and other signed-in activity are unavailable while the suspension is active.</p>
+        </section>
 
-        <h1>Account Restricted</h1>
-        <p>Your account is currently restricted from posting, creating, or editing content.</p>
-        <p><strong>Reason:</strong> <span id="reason">Loading...</span></p>
-        <p id="expires">Loading...</p>
-        <a href="dashboard.html" style="color:white;">Return to Dashboard</a>
-    </section>
+        <section class="nv-moderation-state-body">
+            <div class="nv-moderation-state-row">
+                <span>Status</span>
+                <strong>Suspended</strong>
+            </div>
+            <div class="nv-moderation-state-row">
+                <span>Reason</span>
+                <p id="reason">Loading moderation details…</p>
+            </div>
+            <div class="nv-moderation-state-row">
+                <span>Duration</span>
+                <p id="expires">Loading moderation details…</p>
+            </div>
+            <p class="nv-moderation-state-note">Your account will automatically return to active status when the suspension expires unless moderation changes the action.</p>
+
+            <div class="nv-moderation-state-actions">
+                <button id="sign-out-button" type="button">Sign out & return to login</button>
+            </div>
+        </section>
+    </main>
 
     <script type="module">
         import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
+        import { supabase } from "./supabaseClient.js?v=20260818";
 
         await requireBetaAccess({ allowSuspended: true });
 
-        const reason = localStorage.getItem("nullverse_moderation_reason") || "No reason provided.";
-        const expires = localStorage.getItem("nullverse_moderation_expires_at");
+        const reason = localStorage.getItem("nullverse_moderation_reason") || "No reason was provided.";
+        const expiresAt = localStorage.getItem("nullverse_moderation_expires_at");
+        const expires = expiresAt ? new Date(expiresAt) : null;
 
         document.getElementById("reason").textContent = reason;
-        document.getElementById("expires").textContent = expires
-            ? "Expires: " + new Date(expires).toLocaleString()
-            : "Duration: Permanent";
+        document.getElementById("expires").textContent = expires && !Number.isNaN(expires.getTime())
+            ? `Until ${expires.toLocaleString()}`
+            : "Permanent / until restored by moderation";
+
+        document.getElementById("sign-out-button").addEventListener("click", async () => {
+            await supabase.auth.signOut();
+            localStorage.removeItem("nullverse_moderation_reason");
+            localStorage.removeItem("nullverse_moderation_expires_at");
+            window.location.assign("login.html");
+        });
     </script>
 </body>
 </html>

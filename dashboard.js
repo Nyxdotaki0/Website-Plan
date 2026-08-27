@@ -187,7 +187,7 @@ function renderProjectWithManagement(item) {
 
             <button class="dashboard-card-menu-button" type="button" data-dashboard-menu-toggle="${escapeHtml(item.id || "")}" aria-label="Open project actions">⋮</button>
             <div class="dashboard-card-menu" data-dashboard-menu="${escapeHtml(item.id || "")}">
-                ${hidden && isGallery ? `<button type="button" data-appeal-item="${escapeHtml(item.id)}">Appeal moderation</button>` : ""}
+                ${hidden ? `<button type="button" data-appeal-kind="${escapeHtml(kind)}" data-appeal-item="${escapeHtml(item.id)}">Appeal moderation</button>` : ""}
                 <a href="${escapeHtml(editorUrl)}">Continue editing</a>
                 ${published ? `<a href="${escapeHtml(publicUrl)}">Open public page</a>` : ""}
                 <button class="danger" type="button" data-delete-kind="${kind}" data-delete-id="${escapeHtml(item.id)}">Delete</button>
@@ -255,7 +255,7 @@ function bindManagementButtons(root) {
     });
 
     root.querySelectorAll("[data-appeal-item]").forEach(button => {
-        button.addEventListener("click", () => submitAppeal(button.dataset.appealItem));
+        button.addEventListener("click", () => submitAppeal(button.dataset.appealKind, button.dataset.appealItem));
     });
 
     root.querySelectorAll("[data-dashboard-menu-toggle]").forEach(button => {
@@ -310,17 +310,43 @@ async function deleteItem(kind, id) {
     renderAttention();
 }
 
-async function submitAppeal(id) {
-    const item = state.galleryItems.find(entry => entry.id === id);
-    if (!item) return;
-    const message = prompt("Explain why this Gallery item should be restored.");
+async function submitAppeal(kind, id) {
+    const item = kind === "gallery"
+        ? state.galleryItems.find(entry => entry.id === id)
+        : state.projects.find(entry => entry.id === id);
+    if (!item || !isHidden(item)) return;
+
+    const targetType = kind === "gallery" ? "gallery_item" : dashboardContentType(item);
+    const label = kind === "gallery" ? "Gallery item" : dashboardTypeLabel(targetType);
+
+    const { data: existingAppeal, error: existingError } = await supabase
+        .from("moderation_appeals")
+        .select("id,status")
+        .eq("target_type", targetType)
+        .eq("target_id", id)
+        .eq("owner_id", currentUser.id)
+        .in("status", ["open", "under_review"])
+        .limit(1)
+        .maybeSingle();
+
+    if (existingError) {
+        alert(existingError.message);
+        return;
+    }
+    if (existingAppeal) {
+        alert("An appeal for this item is already open with Nullverse moderation.");
+        return;
+    }
+
+    const message = prompt(`Explain why this ${label} should be restored.`);
     if (!message?.trim()) return;
 
     const { error } = await supabase.from("moderation_appeals").insert({
-        target_type: "gallery_item",
+        target_type: targetType,
         target_id: id,
         owner_id: currentUser.id,
-        appeal_message: message.trim()
+        appeal_message: message.trim(),
+        status: "open"
     });
     if (error) alert(error.message);
     else alert("Appeal submitted to Nullverse moderation.");
@@ -345,7 +371,7 @@ function renderAttention() {
     const container = document.getElementById("dashboard-attention");
 
     if (hidden.length) {
-        container.innerHTML = `<div class="dashboard-moderation-alert"><strong>${hidden.length} item${hidden.length === 1 ? "" : "s"} hidden by moderation.</strong><br>Open the Moderation tab to review reasons and appeal eligible Gallery items.</div>`;
+        container.innerHTML = `<div class="dashboard-moderation-alert"><strong>${hidden.length} item${hidden.length === 1 ? "" : "s"} hidden by moderation.</strong><br>Open the Moderation tab to review reasons and appeal eligible items.</div>`;
         return;
     }
 
