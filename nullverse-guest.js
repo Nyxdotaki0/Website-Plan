@@ -18,10 +18,9 @@ const GUEST_ADULT_CONFIRM_KEY = "nullverse_guest_adult_confirmed_v1";
 // still disabled. All interaction guards remain active because public readers
 // are exposed to the page as guest-permission viewers.
 const PUBLIC_SIGNED_OUT_READER_ROUTES = new Set([
-    "index.html",
-    "explore.html",
-    "creators.html",
-    "gallery.html",
+    // These are the ONLY Nullverse product pages that may be opened by a
+    // completely signed-out visitor during closed beta. Everything else
+    // remains behind the normal login/beta gate.
     "creator-gallery.html",
     "creator-gallery-item.html",
     "literature.html"
@@ -142,12 +141,11 @@ export async function getNullverseAccessContext() {
         };
     }
 
-    // Public-reader access is deliberately route-scoped. It gives anonymous
-    // visitors the same read-only interaction restrictions as Guest Mode, but
-    // does not enable public Guest Mode for protected Nullverse pages. This is
-    // what keeps public galleries/literature viewable during closed beta while
-    // profiles, worlds, comics, creation tools, messaging, reporting, account
-    // pages, and moderation stay behind login/beta access.
+    // Public-reader access is deliberately route-scoped. During closed beta,
+    // anonymous visitors may ONLY open creator galleries, individual gallery
+    // showcases/items, and the Literature reader. Home, Explore, the general
+    // Gallery index, profiles, worlds, comics, creation tools, messaging,
+    // reporting, account pages, and moderation all stay behind login/beta access.
     if (isSignedOutPublicReaderRoute()) {
         return {
             mode: "public_reader",
