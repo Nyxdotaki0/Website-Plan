@@ -846,18 +846,35 @@
         }
 
         async function deleteMessage(messageId) {
-            const confirmed = confirm("Delete this message?");
+            const confirmed = confirm("Delete this message permanently? This cannot be undone.");
             if (!confirmed) return;
 
+            const message = loadedMessages.get(String(messageId));
             const { error } = await supabase
                 .from("messages")
-                .update({ deleted_at: new Date().toISOString() })
+                .delete()
                 .eq("id", messageId)
                 .eq("sender_id", currentUser.id);
 
             if (error) {
                 alert(error.message);
                 return;
+            }
+
+            if (message?.image_url) {
+                try {
+                    const marker = "/storage/v1/object/public/chat-images/";
+                    const index = String(message.image_url).indexOf(marker);
+                    if (index >= 0) {
+                        const path = decodeURIComponent(String(message.image_url).slice(index + marker.length).split("?")[0]);
+                        if (path) {
+                            const { error: storageError } = await supabase.storage.from("chat-images").remove([path]);
+                            if (storageError) console.warn("Deleted message row, but could not remove its image object.", storageError);
+                        }
+                    }
+                } catch (storageError) {
+                    console.warn("Deleted message row, but image cleanup failed.", storageError);
+                }
             }
 
             await loadMessages();
@@ -1006,6 +1023,7 @@
     </script>
 
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
-    <script src="nullverse-reporting.js?v=20260827-1" defer></script>
+    <script src="nullverse-reporting.js?v=20260907-phaseb1" defer></script>
+    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
 </body>
 </html>

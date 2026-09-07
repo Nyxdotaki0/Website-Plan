@@ -36,6 +36,7 @@ const state = {
     reports: [],
     reportContext: null,
     selectedUser: null,
+    supportTickets: [],
     lastUserSearch: "",
     toastTimer: null
 };
@@ -120,6 +121,11 @@ function bindInterface() {
     document.getElementById("appeals-search").addEventListener("input", debounce(loadAppeals, 180));
     document.getElementById("appeals-container").addEventListener("click", handleAppealClick);
 
+    document.getElementById("refresh-support-button").addEventListener("click", loadSupportTickets);
+    document.getElementById("support-status-filter").addEventListener("change", loadSupportTickets);
+    document.getElementById("support-search").addEventListener("input", debounce(renderSupportTickets, 180));
+    document.getElementById("support-container").addEventListener("click", handleSupportClick);
+
     document.getElementById("refresh-activity-button").addEventListener("click", loadActivity);
     document.getElementById("activity-search").addEventListener("input", debounce(loadActivity, 180));
 
@@ -154,6 +160,7 @@ async function switchTab(name) {
     if (name === "reports") await loadReports();
     if (name === "recovery") await loadRecovery();
     if (name === "appeals") await loadAppeals();
+    if (name === "support") await loadSupportTickets();
     if (name === "activity") await loadActivity();
 }
 
@@ -308,6 +315,7 @@ function renderReportCard(report) {
     const canUserAction = reportedUser && canModerateUsers(currentPermissions) && canModerateTarget(currentProfile, reportedUser);
 
     const moderationAction = renderPrimaryTargetAction(report, target);
+    const evidenceToken = getReportEvidenceToken(report);
 
     return `
         <article class="admin-case-card" data-report-card="${escapeAttr(report.id)}">
@@ -342,6 +350,7 @@ function renderReportCard(report) {
                     <textarea class="admin-case-note" data-report-note="${escapeAttr(report.id)}" placeholder="Document what you reviewed and why you are taking this action…">${escapeHtml(report.resolution || "")}</textarea>
                     <div class="admin-case-actions">
                         ${target.link ? `<a class="admin-button" href="${escapeAttr(target.link)}">Open Target</a>` : ""}
+                        ${evidenceToken ? `<button class="admin-button" type="button" data-report-action="evidence" data-report-id="${escapeAttr(report.id)}">View Evidence</button>` : ""}
                         ${status !== "under_review" && !["resolved", "dismissed", "archived"].includes(status) ? `<button class="admin-button" type="button" data-report-action="claim" data-report-id="${escapeAttr(report.id)}">Mark Under Review</button>` : ""}
                         ${moderationAction}
                         ${canUserAction ? `<button class="admin-button warning" type="button" data-report-action="moderate-user" data-report-id="${escapeAttr(report.id)}">Moderate Account</button>` : ""}
@@ -512,12 +521,73 @@ async function handleReportClick(event) {
     if (action === "resolve") return updateReportStatus(report, "resolved", { requireNote: true });
     if (action === "dismiss") return updateReportStatus(report, "dismissed", { requireNote: true });
     if (action === "archive") return archiveReport(report);
+    if (action === "evidence") return openReportEvidence(report);
     if (action === "moderate-user") return openAccountModeration(report.reported_user_id, getReportNote(report.id));
     if (action === "hide-world") return hideReportedWorld(report);
     if (action === "hide-addition") return hideReportedAddition(report);
     if (action === "hide-gallery") return hideReportedGallery(report);
     if (action === "delete-gallery") return deleteReportedGallery(report);
     if (action === "remove-community") return removeReportedCommunity(report);
+}
+
+function getReportEvidenceToken(report = {}) {
+    const match = String(report.details || "").match(/Evidence reference:\s*(NVE-[A-Z0-9-]+)/i);
+    return match ? match[1].toUpperCase() : "";
+}
+
+async function openReportEvidence(report = {}) {
+    const token = getReportEvidenceToken(report);
+    if (!token) return toast("This report does not contain an evidence reference.", "error");
+
+    const { data, error } = await supabase
+        .from("report_evidence")
+        .select("evidence_token,reporter_id,source_url,reason_snapshot,details_snapshot,file_paths,created_at")
+        .eq("evidence_token", token)
+        .maybeSingle();
+
+    if (error) {
+        const message = String(error.message || "");
+        return toast(message.includes("report_evidence") ? "The Phase B evidence migration has not been installed yet." : message, "error");
+    }
+    if (!data) return toast("Evidence metadata could not be found for this report.", "error");
+
+    const paths = Array.isArray(data.file_paths) ? data.file_paths : [];
+    const signed = [];
+    for (const path of paths) {
+        const { data: signedData, error: signedError } = await supabase.storage
+            .from("report-evidence")
+            .createSignedUrl(path, 300);
+        signed.push({ path, url: signedError ? "" : (signedData?.signedUrl || ""), error: signedError?.message || "" });
+    }
+
+    document.getElementById("nv-report-evidence-modal")?.remove();
+    const modal = document.createElement("div");
+    modal.id = "nv-report-evidence-modal";
+    modal.className = "nv-delete-backdrop";
+    modal.innerHTML = `
+        <section class="nv-delete-card" role="dialog" aria-modal="true" aria-labelledby="nv-report-evidence-title">
+            <h2 id="nv-report-evidence-title">Report Evidence</h2>
+            <p><strong>${escapeHtml(token)}</strong> · submitted ${escapeHtml(formatDate(data.created_at))}</p>
+            ${data.source_url ? `<p><a href="${escapeAttr(data.source_url)}" target="_blank" rel="noopener noreferrer">Open reported page</a></p>` : ""}
+            ${data.reason_snapshot ? `<div class="admin-case-block"><strong>Reason at submission</strong><p>${escapeHtml(data.reason_snapshot)}</p></div>` : ""}
+            ${data.details_snapshot ? `<div class="admin-case-block"><strong>Reporter details at submission</strong><p>${escapeHtml(data.details_snapshot)}</p></div>` : ""}
+            <div class="admin-case-block"><strong>Private evidence files</strong>
+                ${signed.length ? signed.map((file, index) => file.url
+                    ? `<p><a href="${escapeAttr(file.url)}" target="_blank" rel="noopener noreferrer">Open evidence file ${index + 1}</a> <small>(link expires in 5 minutes)</small></p>`
+                    : `<p>Evidence file ${index + 1} could not be opened: ${escapeHtml(file.error || "Unknown error")}</p>`).join("")
+                    : `<p>No files were attached to this evidence record.</p>`}
+            </div>
+            <div class="nv-delete-actions"><button class="primary" type="button" data-close-evidence>Close</button></div>
+        </section>`;
+    const close = () => modal.remove();
+    modal.addEventListener("click", event => { if (event.target === modal || event.target.closest("[data-close-evidence]")) close(); });
+    document.addEventListener("keydown", function onEscape(event) {
+        if (event.key !== "Escape" || !document.body.contains(modal)) return;
+        close();
+        document.removeEventListener("keydown", onEscape);
+    });
+    document.body.appendChild(modal);
+    modal.querySelector("[data-close-evidence]")?.focus();
 }
 
 function getReportNote(reportId) {
@@ -665,7 +735,7 @@ async function removeReportedCommunity(report) {
     } else if (type === "message") {
         const messageId = getReportMessageId(report);
         if (!messageId) return toast("This older message report does not contain a message ID. You can still moderate the account and resolve the report from the saved snapshot.", "error");
-        result = await supabase.from("messages").update({ deleted_at: new Date().toISOString() }).eq("id", messageId);
+        result = await supabase.from("messages").delete().eq("id", messageId);
         action = "message_removed";
         notificationLink = "messages.html";
         removalName = "message";
@@ -1147,6 +1217,133 @@ async function approveAppeal(appeal, context) {
     if (error) return toast(`Content restored, but the appeal could not be marked resolved: ${error.message}`, "error");
     toast("Content restored and appeal approved.", "success");
     await Promise.allSettled([loadAppeals(), loadMetrics()]);
+}
+
+async function loadSupportTickets() {
+    const container = document.getElementById("support-container");
+    if (!container) return;
+    container.innerHTML = emptyState("Loading support tickets…", "Collecting Contact & Safety submissions.");
+    const status = document.getElementById("support-status-filter")?.value || "open";
+    let query = supabase.from("support_tickets").select("*").order("created_at", { ascending: false }).limit(250);
+    if (status !== "all") query = query.eq("status", status);
+    const { data, error } = await query;
+    if (error) {
+        const message = String(error.message || "");
+        container.innerHTML = emptyState("Could not load support tickets", message.includes("support_tickets") ? "Run phase-b-supabase.sql before using the Contact ticket queue." : message);
+        return;
+    }
+    state.supportTickets = data || [];
+    renderSupportTickets();
+}
+
+function renderSupportTickets() {
+    const container = document.getElementById("support-container");
+    if (!container) return;
+    const term = String(document.getElementById("support-search")?.value || "").trim().toLowerCase();
+    const rows = (state.supportTickets || []).filter(ticket => {
+        if (!term) return true;
+        return [ticket.reference_number, ticket.username, ticket.email, ticket.category, ticket.subject, ticket.message, ticket.status]
+            .some(value => String(value || "").toLowerCase().includes(term));
+    });
+    if (!rows.length) {
+        container.innerHTML = emptyState("No matching tickets", "Nothing in this support view matches the current filters.");
+        return;
+    }
+    container.innerHTML = rows.map(renderSupportTicketCard).join("");
+}
+
+function renderSupportTicketCard(ticket = {}) {
+    const status = String(ticket.status || "open").toLowerCase();
+    const evidenceCount = Array.isArray(ticket.evidence_paths) ? ticket.evidence_paths.length : 0;
+    return `
+        <article class="admin-case-card" data-support-ticket="${escapeAttr(ticket.id)}">
+            <header class="admin-case-head">
+                <div>
+                    <div class="admin-case-title-row">
+                        <span class="admin-status-pill ${escapeAttr(status)}">${escapeHtml(status.replaceAll("_", " "))}</span>
+                        <span class="admin-type-pill">${escapeHtml(String(ticket.category || "general").replaceAll("_", " "))}</span>
+                        <h3>${escapeHtml(ticket.subject || "Support request")}</h3>
+                    </div>
+                    <p class="admin-case-meta">${escapeHtml(formatDate(ticket.created_at))} · ${escapeHtml(ticket.reference_number || shortId(ticket.id))}</p>
+                </div>
+            </header>
+            <div class="admin-case-body">
+                <div class="admin-case-context">
+                    <div class="admin-case-summary-grid">
+                        <div class="admin-case-summary"><span>Username</span><strong>${escapeHtml(ticket.username || "Guest / not supplied")}</strong></div>
+                        <div class="admin-case-summary"><span>Email</span><strong>${escapeHtml(ticket.email || "Not supplied")}</strong></div>
+                        <div class="admin-case-summary"><span>Evidence</span><strong>${evidenceCount ? `${evidenceCount} private file${evidenceCount === 1 ? "" : "s"}` : "None"}</strong></div>
+                        <div class="admin-case-summary"><span>Assigned</span><strong>${ticket.assigned_to ? escapeHtml(shortId(ticket.assigned_to)) : "Unassigned"}</strong></div>
+                    </div>
+                    <div class="admin-case-block"><strong>Message</strong><p>${escapeHtml(ticket.message || "No message supplied.")}</p></div>
+                    ${ticket.resolution ? `<div class="admin-case-block"><strong>Current staff note</strong><p>${escapeHtml(ticket.resolution)}</p></div>` : ""}
+                </div>
+                <aside class="admin-case-actions-panel">
+                    <strong>Staff note</strong>
+                    <textarea class="admin-case-note" data-support-note="${escapeAttr(ticket.id)}" placeholder="Document follow-up, review, or resolution…">${escapeHtml(ticket.resolution || "")}</textarea>
+                    <div class="admin-case-actions">
+                        ${evidenceCount ? `<button class="admin-button" type="button" data-support-action="evidence" data-ticket-id="${escapeAttr(ticket.id)}">View Evidence</button>` : ""}
+                        ${status !== "under_review" ? `<button class="admin-button" type="button" data-support-action="under_review" data-ticket-id="${escapeAttr(ticket.id)}">Mark Under Review</button>` : ""}
+                        ${status !== "waiting_on_user" ? `<button class="admin-button" type="button" data-support-action="waiting_on_user" data-ticket-id="${escapeAttr(ticket.id)}">Waiting on User</button>` : ""}
+                        ${status !== "resolved" ? `<button class="admin-button good" type="button" data-support-action="resolved" data-ticket-id="${escapeAttr(ticket.id)}">Resolve</button>` : ""}
+                        ${status !== "closed" ? `<button class="admin-button" type="button" data-support-action="closed" data-ticket-id="${escapeAttr(ticket.id)}">Close</button>` : ""}
+                    </div>
+                </aside>
+            </div>
+        </article>`;
+}
+
+async function handleSupportClick(event) {
+    const button = event.target.closest("[data-support-action]");
+    if (!button) return;
+    const ticket = (state.supportTickets || []).find(row => String(row.id) === String(button.dataset.ticketId));
+    if (!ticket) return;
+    const action = button.dataset.supportAction;
+    if (action === "evidence") return openSupportEvidence(ticket);
+    const note = document.querySelector(`[data-support-note="${cssEscape(ticket.id)}"]`)?.value.trim() || "";
+    if (["resolved", "closed"].includes(action) && !note) {
+        toast("Add a staff note before resolving or closing the ticket.", "error");
+        return;
+    }
+    const payload = {
+        status: action,
+        assigned_to: currentUser.id,
+        resolution: note || ticket.resolution || null,
+        updated_at: new Date().toISOString(),
+        resolved_at: action === "resolved" ? new Date().toISOString() : null
+    };
+    const { error } = await supabase.from("support_tickets").update(payload).eq("id", ticket.id);
+    if (error) return toast(error.message, "error");
+    toast(`Ticket ${ticket.reference_number || shortId(ticket.id)} updated.`, "success");
+    await loadSupportTickets();
+}
+
+async function openSupportEvidence(ticket = {}) {
+    const paths = Array.isArray(ticket.evidence_paths) ? ticket.evidence_paths : [];
+    if (!paths.length) return toast("This ticket has no evidence files.", "error");
+    const signed = [];
+    for (const path of paths) {
+        const { data, error } = await supabase.storage.from("support-evidence").createSignedUrl(path, 300);
+        signed.push({ url: error ? "" : (data?.signedUrl || ""), error: error?.message || "" });
+    }
+    document.getElementById("nv-support-evidence-modal")?.remove();
+    const modal = document.createElement("div");
+    modal.id = "nv-support-evidence-modal";
+    modal.className = "nv-delete-backdrop";
+    modal.innerHTML = `
+        <section class="nv-delete-card" role="dialog" aria-modal="true" aria-labelledby="nv-support-evidence-title">
+            <h2 id="nv-support-evidence-title">Support Evidence</h2>
+            <p>${escapeHtml(ticket.reference_number || "Support ticket")} · private attachments</p>
+            <div class="admin-case-block">${signed.map((file, index) => file.url
+                ? `<p><a href="${escapeAttr(file.url)}" target="_blank" rel="noopener noreferrer">Open evidence file ${index + 1}</a> <small>(expires in 5 minutes)</small></p>`
+                : `<p>Evidence file ${index + 1} could not be opened: ${escapeHtml(file.error || "Unknown error")}</p>`).join("")}</div>
+            <div class="nv-delete-actions"><button class="primary" type="button" data-close-support-evidence>Close</button></div>
+        </section>`;
+    modal.addEventListener("click", event => {
+        if (event.target === modal || event.target.closest("[data-close-support-evidence]")) modal.remove();
+    });
+    document.body.appendChild(modal);
+    modal.querySelector("[data-close-support-evidence]")?.focus();
 }
 
 async function loadActivity() {

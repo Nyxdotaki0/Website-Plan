@@ -1,4 +1,5 @@
 import "./nullverse-credit.js?v=20260820-3";
+import { showAdultGuestGate } from "./nullverse-guest.js?v=20260907-phaseb1";
 
 const DEFAULT_AVATAR = "https://placehold.co/160x160/1b1b28/ffffff?text=NV";
 const DEFAULT_COVER = "https://placehold.co/900x520/16161d/ffffff?text=Nullverse";
@@ -67,13 +68,14 @@ export function getSafetyDecision(item, preferences = {}) {
     const experience = String(preferences.contentExperience || "balanced").toLowerCase();
     const ageRole = String(preferences.ageRole || "unknown").toLowerCase();
     const hardBlocked = warnings.some(warning => blocked.has(warning));
-    const sensitive = warnings.length > 0 || ["mature", "adult", "18+"].includes(rating);
+    const adultOnly = ["mature", "adult", "18+", "18_plus"].includes(rating);
+    const sensitive = warnings.length > 0 || adultOnly;
 
-    if (hardBlocked) return { action: "hide", warnings, rating };
-    if (ageRole === "minor" && sensitive) return { action: "hide", warnings, rating };
-    if (experience === "safe" && sensitive) return { action: "hide", warnings, rating };
-    if (experience === "balanced" && sensitive) return { action: "warn", warnings, rating };
-    return { action: "show", warnings, rating };
+    if (hardBlocked) return { action: "hide", warnings, rating, ageRole, adultOnly };
+    if (ageRole === "minor" && adultOnly) return { action: "hide", warnings, rating, ageRole, adultOnly };
+    if (experience === "safe" && sensitive) return { action: "hide", warnings, rating, ageRole, adultOnly };
+    if (experience === "balanced" && sensitive) return { action: "warn", warnings, rating, ageRole, adultOnly };
+    return { action: "show", warnings, rating, ageRole, adultOnly };
 }
 
 export function renderProfileImageCredit(profile = {}, kind = "avatar", context = "Profile image", options = {}) {
@@ -240,7 +242,7 @@ export function renderGalleryCard(item = {}, options = {}) {
         : `href="${escapeHtml(url)}"`;
 
     return `
-        <article class="nv-gallery-card${warningClass}${revealedClass}${lockedClass}" data-nv-warning-card data-gallery-item-id="${escapeHtml(item.id || "")}" data-nv-card-href="${escapeHtml(primaryUrl)}" role="link" tabindex="0">
+        <article class="nv-gallery-card${warningClass}${revealedClass}${lockedClass}" data-nv-warning-card data-gallery-item-id="${escapeHtml(item.id || "")}" data-gallery-adult-only="${["mature", "adult", "18+", "18_plus"].includes(String(safety.rating || item.content_rating || item.age_rating || "general").trim().toLowerCase()) ? "true" : "false"}" data-nv-card-href="${escapeHtml(primaryUrl)}" role="link" tabindex="0">
             <div class="nv-card-media">
                 <span class="nv-gallery-image-placement" style="${escapeHtml(galleryPreviewPlacementStyle(item.image_placement))}">
                     <img src="${escapeHtml(image)}" alt="${escapeHtml(title)}" loading="lazy" onerror="this.src='${DEFAULT_GALLERY}'">
@@ -439,9 +441,13 @@ export function bindCardInteractions(root = document) {
         const overlay = card.querySelector("[data-nv-warning-reveal]");
         if (!overlay || overlay.dataset.bound === "true") return;
         overlay.dataset.bound = "true";
-        overlay.addEventListener("click", event => {
+        overlay.addEventListener("click", async event => {
             event.preventDefault();
             event.stopPropagation();
+            if (overlay.dataset.nvGuestAdult === "true") {
+                const allowed = await showAdultGuestGate();
+                if (!allowed) return;
+            }
             // Balanced Mode reveal: make the preview visible and unlock normal
             // navigation for this rendered card after the viewer confirms it.
             card.classList.remove("warning-gated", "warning-hidden");
@@ -530,7 +536,7 @@ function renderSafetyOverlay(safety) {
     if (["mature", "adult", "18+"].includes(String(safety.rating || "").toLowerCase())) labels.push(formatLabel(safety.rating));
     labels.push(...(safety.warnings || []).slice(0, 4).map(formatLabel));
     return `
-        <span class="nv-safety-cover" data-nv-warning-reveal>
+        <span class="nv-safety-cover" data-nv-warning-reveal${safety?.ageRole === "guest" && safety?.adultOnly ? ' data-nv-guest-adult="true"' : ""}>
             <span>
                 <strong>Content warning</strong>
                 <span>${escapeHtml(labels.join(" · ") || "Sensitive content")}<br>Tap to reveal</span>

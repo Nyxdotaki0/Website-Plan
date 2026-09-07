@@ -2469,7 +2469,7 @@
         ]);
         if (__nvCreatorPrivacyState?.denied) await new Promise(() => { });
         import { supabase } from "./supabaseClient.js?v=20260818";
-        import { getNullverseAccessContext, showAdultGuestGate } from "./nullverse-guest.js?v=20260821-fix3";
+        import { getNullverseAccessContext, showAdultGuestGate, isGuestBlockedAdultContent } from "./nullverse-guest.js?v=20260907-phaseb1";
         import { setupNotificationBadge } from "./notificationBadge.js";
         import { createNotification } from "./notifications.js";
         import { setupMessageBadge } from "./messageBadge.js";
@@ -4111,8 +4111,8 @@
             contentExperience = normalizeContentExperience(profile.content_experience);
             blockedContentWarnings = normalizeWarningList(profile.blocked_content_warnings);
 
-            if (ageRole === "minor") {
-                contentExperience = "safe";
+            if (ageRole === "minor" && contentExperience === "open") {
+                contentExperience = "balanced";
             }
         }
 
@@ -4132,7 +4132,7 @@
             const info = getContentSafetyInfo(item);
 
             if (isGuestReader) return false;
-            if (ageRole === "minor") return info.isAdult || info.isMature || info.hasContentWarning;
+            if (ageRole === "minor") return info.isAdult || info.isMature;
             if (info.hasHardBlockedWarning) return true;
             if (contentExperience === "open") return false;
             if (contentExperience === "safe") return info.isAdult || info.isMature || info.hasContentWarning;
@@ -4145,7 +4145,6 @@
 
             if (isGuestReader) return info.isAdult || info.isMature || info.hasContentWarning;
             if (contentExperience !== "balanced") return false;
-            if (ageRole === "minor") return false;
             if (info.hasHardBlockedWarning) return false;
 
             return info.isAdult || info.isMature || info.hasContentWarning;
@@ -4201,9 +4200,11 @@
                 return;
             }
 
+            const literatureSafetyInfo = getContentSafetyInfo(literature);
             const warningAccepted =
-                params.get("contentOk") === literature.id ||
-                sessionStorage.getItem(`nullverse_literature_warning_ok:${literature.id}`) === "1";
+                (params.get("contentOk") === literature.id ||
+                sessionStorage.getItem(`nullverse_literature_warning_ok:${literature.id}`) === "1") &&
+                !(isGuestReader && (literatureSafetyInfo.isAdult || literatureSafetyInfo.isMature) && isGuestBlockedAdultContent());
 
             if (!ownerAccess && shouldWarnContent(literature) && !warningAccepted) {
                 showContentWarning(literature);
@@ -6381,7 +6382,12 @@
                                                                                                                                 </section>
                                                                                                                             `;
 
-            document.getElementById("continue-warning-button").addEventListener("click", () => {
+            document.getElementById("continue-warning-button").addEventListener("click", async () => {
+                const info = getContentSafetyInfo(literature);
+                if (isGuestReader && (info.isAdult || info.isMature)) {
+                    const allowed = await showAdultGuestGate();
+                    if (!allowed) return;
+                }
                 sessionStorage.setItem(`nullverse_literature_warning_ok:${literature.id}`, "1");
                 const url = new URL(window.location.href);
                 url.searchParams.set("contentOk", literature.id);
@@ -6470,6 +6476,7 @@
     </script>
 
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
-    <script src="nullverse-reporting.js?v=20260827-1" defer></script>
+    <script src="nullverse-reporting.js?v=20260907-phaseb1" defer></script>
+    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
 </body>
 </html>

@@ -1337,7 +1337,7 @@
         ]);
         if (__nvCreatorPrivacyState?.denied) await new Promise(() => { });
         import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
-        import { showAdultGuestGate } from "./nullverse-guest.js?v=20260821-fix3";
+        import { showAdultGuestGate, isGuestBlockedAdultContent } from "./nullverse-guest.js?v=20260907-phaseb1";
         import { supabase } from "./supabaseClient.js?v=20260818";
         import { setupNotificationBadge } from "./notificationBadge.js";
         import { createNotification } from "./notifications.js";
@@ -1540,8 +1540,8 @@
             contentExperience = normalizeContentExperience(profile.content_experience);
             blockedContentWarnings = normalizeWarningList(profile.blocked_content_warnings);
 
-            if (ageRole === "minor") {
-                contentExperience = "safe";
+            if (ageRole === "minor" && contentExperience === "open") {
+                contentExperience = "balanced";
             }
         }
 
@@ -1561,7 +1561,7 @@
             const info = getContentSafetyInfo(item);
 
             if (isGuest) return false;
-            if (ageRole === "minor") return info.isAdult || info.isMature || info.hasContentWarning;
+            if (ageRole === "minor") return info.isAdult || info.isMature;
             if (info.hasHardBlockedWarning) return true;
             if (contentExperience === "open") return false;
             if (contentExperience === "safe") return info.isAdult || info.isMature || info.hasContentWarning;
@@ -1574,7 +1574,6 @@
 
             if (isGuest) return info.isAdult || info.isMature || info.hasContentWarning;
             if (contentExperience !== "balanced") return false;
-            if (ageRole === "minor") return false;
             if (info.hasHardBlockedWarning) return false;
 
             return info.isAdult || info.isMature || info.hasContentWarning;
@@ -1614,7 +1613,9 @@
                 return;
             }
 
-            const warningAccepted = params.get("contentOk") === comic.id;
+            const comicSafetyInfo = getContentSafetyInfo(comic);
+            const warningAccepted = params.get("contentOk") === comic.id &&
+                !(isGuest && (comicSafetyInfo.isAdult || comicSafetyInfo.isMature) && isGuestBlockedAdultContent());
             if (!ownerAccess && shouldWarnContent(comic) && !warningAccepted) {
                 showContentWarning(comic);
                 return;
@@ -3142,7 +3143,12 @@ ${renderContentWarningPills(comic)}
 </div>
 </section>`);
 
-            document.getElementById("continue-warning-button").addEventListener("click", () => {
+            document.getElementById("continue-warning-button").addEventListener("click", async () => {
+                const info = getContentSafetyInfo(comic);
+                if (isGuest && (info.isAdult || info.isMature)) {
+                    const allowed = await showAdultGuestGate();
+                    if (!allowed) return;
+                }
                 window.location.href = `comic.html?id=${encodeURIComponent(comic.id)}&contentOk=${encodeURIComponent(comic.id)}`;
             });
         }
@@ -3212,6 +3218,7 @@ ${tooltip}
     </script>
 
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
-    <script src="nullverse-reporting.js?v=20260827-1" defer></script>
+    <script src="nullverse-reporting.js?v=20260907-phaseb1" defer></script>
+    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
 </body>
 </html>

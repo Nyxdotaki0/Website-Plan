@@ -8311,6 +8311,7 @@
                 <a id="profile-studio-index-link" href="#profile-mode" style="display:none;"><span>Profile Studio</span><span class="index-dot"></span></a>
                 <a href="#content-preferences"><span>Content Preferences</span><span class="index-dot"></span></a>
                 <a href="#account-security"><span>Account Security</span><span class="index-dot"></span></a>
+                <a href="#account-deletion"><span>Delete Account</span><span class="index-dot"></span></a>
                 <button id="open-blocked-users-button" type="button"><span>Blocked Users</span><span class="index-dot"></span></button>
             </aside>
 
@@ -8465,7 +8466,7 @@
                     </select>
 
                     <p class="help-text">
-                        Safe Mode completely removes warned or sensitive content from Home, Gallery, and Creator Galleries. Balanced Mode blurs warned content and asks you to confirm before revealing it. Open Mode shows allowed content normally without warning overlays or warning tags. Warnings you manually block always stay hidden, and age restrictions still apply.
+                        Safe Mode completely removes warned or sensitive content from Home, Gallery, and Creator Galleries. Balanced Mode blurs warned content and asks you to confirm before revealing it. Open Mode shows otherwise allowed content normally and is available only to adults. Users under 18 may choose Safe or Balanced; Mature / Adult 18+ content remains unavailable. Warnings you manually block always stay hidden.
                     </p>
 
                     <div class="preference-choice-grid">
@@ -8480,7 +8481,7 @@
                         <label class="preference-choice"><input type="checkbox" value="disturbing_imagery"> Disturbing Imagery</label>
                     </div>
 
-                    <p id="age-role-message" class="message">Age verification not yet enabled.</p>
+                    <p id="age-role-message" class="message">Loading private age access settings...</p>
                     <button onclick="saveContentPreferences()">Save Content Preferences</button>
                     <p id="content-preferences-message" class="message"></p>
                 </section>
@@ -8510,6 +8511,18 @@
                             <p id="password-message" class="message"></p>
                         </div>
                     </div>
+                </section>
+
+                <section id="account-deletion" class="panel nv-danger-zone">
+                    <div class="section-head">
+                        <div>
+                            <h2>Delete Account</h2>
+                            <p>Request permanent account deletion with a 30-day grace period. Signing back in during that period lets you cancel before the final deletion is processed.</p>
+                        </div>
+                    </div>
+                    <p id="account-deletion-status" class="message">No deletion request is currently scheduled.</p>
+                    <button class="nv-danger-button" type="button" onclick="openDeleteAccountDialog()">Request Account Deletion</button>
+                    <p class="help-text">After the grace period, active account data and user content are scheduled for deletion. Limited legal, fraud, copyright, or serious safety records may be retained when required.</p>
                 </section>
 
                 <div class="save-bar">
@@ -12304,6 +12317,7 @@
             }
 
             currentProfileRecord = profile;
+            renderAccountDeletionStatus(profile);
             currentAvatarUrl = profile.avatar_url || "";
             currentBannerUrl = profile.banner_url || "";
             renderAccountImagePlacementPreviews();
@@ -12323,11 +12337,14 @@
             const contentExperienceSelect = document.getElementById("content-experience");
             contentExperienceSelect.value = normalizeContentExperience(profile.content_experience);
 
+            const openExperienceOption = contentExperienceSelect.querySelector('option[value="open"]');
             if (profile.age_role === "minor") {
-                contentExperienceSelect.value = "safe";
-                contentExperienceSelect.disabled = true;
+                if (contentExperienceSelect.value === "open") contentExperienceSelect.value = "balanced";
+                contentExperienceSelect.disabled = false;
+                if (openExperienceOption) openExperienceOption.disabled = true;
             } else {
                 contentExperienceSelect.disabled = false;
+                if (openExperienceOption) openExperienceOption.disabled = false;
             }
 
             const blockedWarnings = normalizeWarningList(profile.blocked_content_warnings);
@@ -12336,8 +12353,9 @@
                 box.checked = blockedWarnings.includes(normalizeWarningKey(box.value));
             });
 
-            document.getElementById("age-role-message").textContent =
-                "Age verification is complete. Your date of birth and age category are private and never shown publicly.";
+            document.getElementById("age-role-message").textContent = profile.age_role === "minor"
+                ? "Your private age record marks this account as under 18. Safe and Balanced Modes are available; Open Mode and Mature / Adult content are unavailable."
+                : "Your private date of birth is recorded for age-based access. During beta this is self-declared age information, not third-party identity verification.";
 
             await loadPublishedWorldsForStudio();
             await loadGalleryItemsForStudio();
@@ -25593,7 +25611,9 @@
                     .map(box => box.value)
             );
 
-            const finalContentExperience = currentProfileRecord?.age_role === "minor" ? "safe" : contentExperience;
+            const finalContentExperience = currentProfileRecord?.age_role === "minor" && contentExperience === "open"
+                ? "balanced"
+                : contentExperience;
 
             const { error } = await supabaseClient
                 .from("profiles")
@@ -25604,6 +25624,114 @@
                 .eq("id", currentUser.id);
 
             message.textContent = error ? error.message : "Content preferences saved.";
+        }
+
+        function renderAccountDeletionStatus(profile = {}) {
+            const status = document.getElementById("account-deletion-status");
+            if (!status) return;
+            const scheduled = profile.account_deletion_scheduled_for ? new Date(profile.account_deletion_scheduled_for) : null;
+            if (scheduled && Number.isFinite(scheduled.getTime()) && scheduled > new Date()) {
+                status.innerHTML = `Deletion is scheduled for <strong>${escapeHtml(scheduled.toLocaleString())}</strong>. You can cancel the request before that time.`;
+            } else {
+                status.textContent = "No deletion request is currently scheduled.";
+            }
+        }
+
+        function openDeleteAccountDialog() {
+            if (!currentUser) {
+                window.location.href = "login.html";
+                return;
+            }
+            document.querySelector(".nv-delete-backdrop")?.remove();
+            const backdrop = document.createElement("div");
+            backdrop.className = "nv-delete-backdrop";
+            backdrop.innerHTML = `
+                <section class="nv-delete-card" role="dialog" aria-modal="true" aria-labelledby="nv-delete-title">
+                    <p class="nv-legal-kicker">Danger Zone</p>
+                    <h2 id="nv-delete-title">Request account deletion?</h2>
+                    <p>Your account will enter a 30-day grace period. You can cancel by signing back in before the scheduled deletion date. After that, Nullverse will process deletion of your active account data and creations, except limited records that must be retained for legal, fraud, copyright, or serious safety reasons.</p>
+                    <label style="display:grid;gap:7px;margin-top:14px;color:#c9c9d2;font-weight:700">Current password<input id="nv-delete-password" type="password" autocomplete="current-password" style="padding:11px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:#0d0d12;color:white"></label>
+                    <label style="display:grid;gap:7px;margin-top:14px;color:#c9c9d2;font-weight:700">Type DELETE to confirm<input id="nv-delete-phrase" autocomplete="off" style="padding:11px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:#0d0d12;color:white"></label>
+                    <p class="nv-policy-error" data-nv-delete-error aria-live="polite"></p>
+                    <div class="nv-delete-actions"><button type="button" data-nv-delete-cancel>Cancel</button><button type="button" class="primary nv-danger-button" data-nv-delete-confirm>Schedule Deletion</button></div>
+                </section>`;
+            document.body.appendChild(backdrop);
+            backdrop.querySelector("[data-nv-delete-cancel]")?.addEventListener("click", () => backdrop.remove());
+            backdrop.addEventListener("click", event => { if (event.target === backdrop) backdrop.remove(); });
+            backdrop.querySelector("[data-nv-delete-confirm]")?.addEventListener("click", () => requestAccountDeletion(backdrop));
+            setTimeout(() => backdrop.querySelector("#nv-delete-password")?.focus(), 0);
+        }
+
+        async function requestAccountDeletion(backdrop) {
+            const password = backdrop.querySelector("#nv-delete-password")?.value || "";
+            const phrase = String(backdrop.querySelector("#nv-delete-phrase")?.value || "").trim();
+            const errorBox = backdrop.querySelector("[data-nv-delete-error]");
+            const button = backdrop.querySelector("[data-nv-delete-confirm]");
+            if (!password) {
+                errorBox.textContent = "Enter your current password.";
+                return;
+            }
+            if (phrase !== "DELETE") {
+                errorBox.textContent = "Type DELETE exactly to confirm.";
+                return;
+            }
+
+            button.disabled = true;
+            errorBox.textContent = "Verifying your password…";
+            const email = currentUser?.email || "";
+            const { error: authError } = await supabaseClient.auth.signInWithPassword({ email, password });
+            if (authError) {
+                errorBox.textContent = "Password verification failed.";
+                button.disabled = false;
+                return;
+            }
+
+            errorBox.textContent = "Scheduling deletion…";
+            let scheduleError = null;
+            const rpcResult = await supabaseClient.rpc("request_account_deletion");
+            if (rpcResult.error) {
+                const requestedAt = new Date();
+                const scheduledFor = new Date(requestedAt.getTime() + 30 * 24 * 60 * 60 * 1000);
+                const fallback = await supabaseClient
+                    .from("profiles")
+                    .update({
+                        account_deletion_requested_at: requestedAt.toISOString(),
+                        account_deletion_scheduled_for: scheduledFor.toISOString()
+                    })
+                    .eq("id", currentUser.id);
+                scheduleError = fallback.error;
+            }
+
+            if (scheduleError) {
+                errorBox.textContent = scheduleError.message?.includes("account_deletion")
+                    ? "The Phase B database migration must be applied before account deletion can be scheduled."
+                    : (scheduleError.message || "Could not schedule account deletion.");
+                button.disabled = false;
+                return;
+            }
+
+            await supabaseClient.auth.signOut();
+            window.location.href = "login.html?deletion=requested";
+        }
+
+        async function cancelAccountDeletion() {
+            if (!currentUser) return false;
+            let error = null;
+            const rpcResult = await supabaseClient.rpc("cancel_account_deletion");
+            if (rpcResult.error) {
+                const fallback = await supabaseClient
+                    .from("profiles")
+                    .update({ account_deletion_requested_at: null, account_deletion_scheduled_for: null })
+                    .eq("id", currentUser.id);
+                error = fallback.error;
+            }
+            if (!error) {
+                currentProfileRecord.account_deletion_requested_at = null;
+                currentProfileRecord.account_deletion_scheduled_for = null;
+                renderAccountDeletionStatus(currentProfileRecord);
+                return true;
+            }
+            return false;
         }
 
         async function changeEmail() {
@@ -28399,6 +28527,8 @@
         window.clearProfileSlot = clearProfileSlot;
         window.activateProfileSlot = activateProfileSlot;
         window.useEditingProfileSlotOnProfile = useEditingProfileSlotOnProfile;
+        window.openDeleteAccountDialog = openDeleteAccountDialog;
+        window.cancelAccountDeletion = cancelAccountDeletion;
         window.changeEmail = changeEmail;
         window.changePassword = changePassword;
         window.logOut = logOut;
@@ -28426,5 +28556,6 @@
         window.moveStudioLayerGroup = moveStudioLayerGroup;
     </script>
     <script type="module" src="nullverse-shell-bootstrap.js?v=2"></script>
+    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
 </body>
 </html>

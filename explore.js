@@ -1,5 +1,5 @@
 import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
-import { filterGuestSafeContent, showGuestActionPrompt } from "./nullverse-guest.js?v=20260821-fix3";
+import { filterGuestSafeContent, showGuestActionPrompt } from "./nullverse-guest.js?v=20260907-phaseb1";
 import { supabase } from "./supabaseClient.js?v=20260818";
 import { initNullverseShell } from "./nullverse-shell.js?v=20260821-guest1";
 import {
@@ -11,7 +11,7 @@ import {
     renderEmptyCard,
     renderSkeletonCards,
     escapeHtml
-} from "./nullverse-content-cards.js?v=20260820-3";
+} from "./nullverse-content-cards.js?v=20260907-phaseb1";
 import { attachProfiles, fetchDiscoverCreators, fetchHomeFeed, filterAccessibleCreatorItems, loadViewerContext } from "./nullverse-data.js?v=20260821-fix2";
 
 const currentUser = await requireBetaAccess({ allowGuest: true });

@@ -5001,7 +5001,7 @@
         ]);
         if (__nvCreatorPrivacyState?.denied) await new Promise(() => { });
         import { supabase } from "./supabaseClient.js";
-        import { getNullverseAccessContext, exitArchitectGuestPreview } from "./nullverse-guest.js?v=20260821-fix3";
+        import { getNullverseAccessContext, exitArchitectGuestPreview, showAdultGuestGate } from "./nullverse-guest.js?v=20260907-phaseb1";
         import { optimizeImage } from "./imageUtils.js";
         import { createNotification } from "./notifications.js";
         import { getPremiumEntitlement, showPremiumNotice } from "./premiumAccess.js?v=2";
@@ -6286,7 +6286,9 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
                 .replace(/\s+/g, "_");
 
             if (["safe", "strict"].includes(exp)) return "safe";
-            if (["open", "adult", "all", "unfiltered", "full"].includes(exp)) return "open";
+            if (["open", "adult", "all", "unfiltered", "full"].includes(exp)) {
+                return String(viewerProfile?.age_role || "").toLowerCase() === "minor" ? "balanced" : "open";
+            }
             return "balanced";
         }
 
@@ -6317,7 +6319,14 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
             if (onContinue) {
                 button.textContent = safety.continueLabel || (isFolderRecord ? "Open Folder" : "Continue");
                 button.style.display = "inline-flex";
-                button.onclick = () => { closeSafetyModal(); onContinue(); };
+                button.onclick = async () => {
+                    if (isGuestViewer && normalizeAgeRating(record?.age_rating) === "mature") {
+                        const allowed = await showAdultGuestGate();
+                        if (!allowed) return;
+                    }
+                    closeSafetyModal();
+                    onContinue();
+                };
             } else {
                 button.textContent = "Continue";
                 button.style.display = "none";
@@ -8570,5 +8579,6 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
         function escapeAttr(value) { return escapeHtml(value); }
     </script>
     <script type="module" src="nullverse-shell-bootstrap.js?v=8"></script>
+    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
 </body>
 </html>

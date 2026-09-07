@@ -5,7 +5,7 @@ import {
     getNullverseAccessContext,
     installGuestInteractionGuards,
     exitArchitectGuestPreview
-} from "./nullverse-guest.js?v=20260821-fix3";
+} from "./nullverse-guest.js?v=20260907-phaseb1";
 
 const ICONS = {
     search: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>`,

@@ -249,6 +249,23 @@
                 font-size: 2rem;
             }
         }
+
+        .signup-consent {
+            display:flex;
+            gap:10px;
+            align-items:flex-start;
+            text-align:left;
+            margin:12px 0;
+            padding:12px;
+            border:1px solid rgba(255,255,255,.12);
+            border-radius:12px;
+            background:rgba(255,255,255,.035);
+            color:#c7c7d1;
+            font-size:.82rem;
+            line-height:1.5;
+        }
+        .signup-consent input { width:auto; margin:3px 0 0; flex:0 0 auto; }
+        .signup-consent a { color:#fff; text-underline-offset:2px; }
     </style>
 </head>
 <body>
@@ -281,6 +298,8 @@
                 <input id="signup-email" type="email" placeholder="Email">
                 <input id="signup-password" type="password" placeholder="Password">
                 <input id="signup-confirm-password" type="password" placeholder="Confirm password">
+                <label class="signup-consent"><input id="signup-age-confirm" type="checkbox"><span>I confirm that I am at least 13 years old. My full date of birth will be recorded privately during profile setup.</span></label>
+                <label class="signup-consent"><input id="signup-terms-confirm" type="checkbox"><span>I agree to the <a href="terms.html" target="_blank" rel="noopener">Terms of Service</a> and acknowledge the <a href="privacy.html" target="_blank" rel="noopener">Privacy Policy</a> and <a href="community-guidelines.html" target="_blank" rel="noopener">Community Guidelines</a>.</span></label>
                 <button onclick="signUp()">Create Account</button>
                 <button class="link-button" onclick="showLogin()">Already have an account? Log in</button>
             </section>
@@ -310,6 +329,9 @@
         const SUPABASE_ANON_KEY = "sb_publishable_O0JPmpCSe7TDoUxotIe4aQ_4EBgEBV8";
         const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
         const message = document.getElementById("message");
+        if (new URLSearchParams(window.location.search).get("deletion") === "requested") {
+            message.textContent = "Account deletion scheduled. Sign back in within 30 days if you want to cancel it.";
+        }
 
         const AUTH_REDIRECT_LANDING =
             hasAuthRedirectParams();
@@ -558,6 +580,73 @@
             );
         }
 
+        async function resolvePendingAccountDeletion(user) {
+            if (!user?.id) return true;
+            let deletionProfile = null;
+            try {
+                const { data, error } = await supabaseClient
+                    .from("profiles")
+                    .select("account_deletion_requested_at, account_deletion_scheduled_for")
+                    .eq("id", user.id)
+                    .maybeSingle();
+                if (error) {
+                    // Backward compatibility before phase-b-supabase.sql is installed.
+                    if (/account_deletion|column/i.test(error.message || "")) return true;
+                    throw error;
+                }
+                deletionProfile = data;
+            } catch (error) {
+                console.warn("Deletion status check skipped:", error);
+                return true;
+            }
+
+            const scheduled = deletionProfile?.account_deletion_scheduled_for
+                ? new Date(deletionProfile.account_deletion_scheduled_for)
+                : null;
+            if (!scheduled || !Number.isFinite(scheduled.getTime()) || scheduled <= new Date()) return true;
+
+            const cancelDeletion = await new Promise(resolve => {
+                document.querySelector(".nv-delete-backdrop")?.remove();
+                const backdrop = document.createElement("div");
+                backdrop.className = "nv-delete-backdrop";
+                backdrop.innerHTML = `
+                    <section class="nv-delete-card" role="dialog" aria-modal="true" aria-labelledby="nv-login-delete-title">
+                        <p class="nv-legal-kicker">Deletion Pending</p>
+                        <h2 id="nv-login-delete-title">Your account is scheduled for deletion</h2>
+                        <p>Deletion is currently scheduled for <strong>${scheduled.toLocaleString()}</strong>. Cancel the request to continue using Nullverse, or keep it scheduled and sign out.</p>
+                        <p class="nv-policy-error" data-nv-delete-login-error aria-live="polite"></p>
+                        <div class="nv-delete-actions"><button type="button" data-nv-keep-delete>Keep Deletion Scheduled</button><button type="button" class="primary" data-nv-cancel-delete>Cancel Deletion & Continue</button></div>
+                    </section>`;
+                document.body.appendChild(backdrop);
+                backdrop.querySelector("[data-nv-keep-delete]")?.addEventListener("click", () => { backdrop.remove(); resolve(false); });
+                backdrop.querySelector("[data-nv-cancel-delete]")?.addEventListener("click", () => { backdrop.remove(); resolve(true); });
+            });
+
+            if (!cancelDeletion) {
+                await supabaseClient.auth.signOut();
+                message.textContent = "Account deletion remains scheduled. You have been signed out.";
+                return false;
+            }
+
+            let cancelError = null;
+            const rpc = await supabaseClient.rpc("cancel_account_deletion");
+            if (rpc.error) {
+                const fallback = await supabaseClient
+                    .from("profiles")
+                    .update({ account_deletion_requested_at: null, account_deletion_scheduled_for: null })
+                    .eq("id", user.id);
+                cancelError = fallback.error;
+            }
+            if (cancelError) {
+                message.textContent = "Could not cancel the scheduled deletion. Contact Nullverse support before the deletion date.";
+                await supabaseClient.auth.signOut();
+                return false;
+            }
+
+            message.textContent = "Account deletion canceled. Continuing to Nullverse…";
+            return true;
+        }
+
         function profileNeedsSetup(profile) {
             return !(
                 profile &&
@@ -598,6 +687,11 @@
                 await ensureAuthenticatedUserHasBetaAccess(user);
 
             if (!hasBetaAccess) {
+                cleanAuthRedirectUrl();
+                return false;
+            }
+
+            if (!(await resolvePendingAccountDeletion(user))) {
                 cleanAuthRedirectUrl();
                 return false;
             }
@@ -691,9 +785,21 @@
             const email = document.getElementById("signup-email").value.trim();
             const password = document.getElementById("signup-password").value.trim();
             const confirmPassword = document.getElementById("signup-confirm-password").value.trim();
+            const ageConfirmed = document.getElementById("signup-age-confirm")?.checked === true;
+            const termsConfirmed = document.getElementById("signup-terms-confirm")?.checked === true;
 
             if (!email || !password || !confirmPassword) {
                 message.textContent = "Email, password, and password confirmation are required.";
+                return;
+            }
+
+            if (!ageConfirmed) {
+                message.textContent = "You must confirm that you are at least 13 years old to create a Nullverse account.";
+                return;
+            }
+
+            if (!termsConfirmed) {
+                message.textContent = "You must agree to the Terms of Service and acknowledge the Privacy Policy to create an account.";
                 return;
             }
 
@@ -730,7 +836,12 @@
                         email,
                         password,
                         options: {
-                            emailRedirectTo: getSiteRedirectUrl("profile-setup.html")
+                            emailRedirectTo: getSiteRedirectUrl("profile-setup.html"),
+                            data: {
+                                nullverse_policy_version: "2026-09-07-beta-1",
+                                nullverse_terms_accepted_at: new Date().toISOString(),
+                                nullverse_minimum_age_confirmed: true
+                            }
                         }
                     }),
                     8000
@@ -834,7 +945,7 @@
             NULLVERSE_GUEST_FLAGS,
             enableArchitectGuestPreview,
             showBetaGuestUnavailable
-        } from "./nullverse-guest.js?v=20260821-fix3";
+        } from "./nullverse-guest.js?v=20260907-phaseb1";
 
         const guestBackdrop = document.getElementById("guest-architect-backdrop");
         const guestMessage = document.getElementById("guest-architect-message");
@@ -901,5 +1012,6 @@
             if (event.target === guestBackdrop) closeGuestArchitectLogin();
         });
     </script>
+    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
 </body>
 </html>

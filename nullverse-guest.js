@@ -10,6 +10,7 @@ export const NULLVERSE_GUEST_FLAGS = Object.freeze({
 const PREVIEW_KEY = "nullverse_architect_guest_preview";
 const PREVIEW_ROLE_KEY = "nullverse_architect_guest_role";
 const GUEST_STYLE_ID = "nv-guest-runtime-style";
+const GUEST_ADULT_CONFIRM_KEY = "nullverse_guest_adult_confirmed_v1";
 
 export const GUEST_USER = Object.freeze({
     id: null,
@@ -144,11 +145,22 @@ export function getGuestViewerContext() {
     };
 }
 
+export function hasGuestAdultConfirmation() {
+    try {
+        return localStorage.getItem(GUEST_ADULT_CONFIRM_KEY) === "true";
+    } catch {
+        return false;
+    }
+}
+
+export function clearGuestAdultConfirmation() {
+    try { localStorage.removeItem(GUEST_ADULT_CONFIRM_KEY); } catch {}
+}
+
 export function isGuestBlockedAdultContent() {
-    // Guest Mode intentionally has no adult/18+ hard block. Guests are permanently
-    // Balanced instead: sensitive ratings and warnings are blurred/gated until the
-    // viewer explicitly chooses to reveal them.
-    return false;
+    // Guests are permanently Balanced, but Mature/Adult content is 18+ and
+    // requires an explicit adult confirmation before it can be revealed.
+    return !hasGuestAdultConfirmation();
 }
 
 export function filterGuestSafeContent(rows = [], isGuest = true) {
@@ -197,11 +209,34 @@ export function showGuestActionPrompt(action = "use this feature", options = {})
     return false;
 }
 
-export function showAdultGuestGate() {
-    // Deprecated compatibility helper. Guest Mode is permanently Balanced and
-    // never hard-blocks content based on an Adult/Mature rating. Any caller that
-    // still reaches this helper must allow the normal warning/reveal flow.
-    return true;
+export function showAdultGuestGate(options = {}) {
+    if (hasGuestAdultConfirmation()) return Promise.resolve(true);
+    ensureGuestStyles();
+    document.querySelector(".nv-guest-adult-backdrop")?.remove();
+
+    return new Promise(resolve => {
+        const backdrop = document.createElement("div");
+        backdrop.className = "nv-guest-modal-backdrop nv-guest-adult-backdrop";
+        backdrop.innerHTML = `
+            <section class="nv-guest-modal" role="dialog" aria-modal="true" aria-labelledby="nv-adult-gate-title">
+                <p style="margin:0 0 8px;color:#8f8f9b;font-size:.78rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase">18+ Content</p>
+                <h2 id="nv-adult-gate-title">Adult confirmation required</h2>
+                <p>${escapeHtml(options.message || "This content is marked Mature / Adult and is only available to people age 18 or older. By continuing, you confirm that you are at least 18.")}</p>
+                <div class="nv-guest-modal-actions">
+                    <button class="primary" type="button" data-nv-adult-confirm>I am 18 or older</button>
+                    <button class="secondary" type="button" data-nv-adult-cancel>Go Back</button>
+                </div>
+            </section>`;
+        document.body.appendChild(backdrop);
+
+        const finish = value => { backdrop.remove(); resolve(value); };
+        backdrop.querySelector("[data-nv-adult-confirm]")?.addEventListener("click", () => {
+            try { localStorage.setItem(GUEST_ADULT_CONFIRM_KEY, "true"); } catch {}
+            finish(true);
+        });
+        backdrop.querySelector("[data-nv-adult-cancel]")?.addEventListener("click", () => finish(false));
+        backdrop.addEventListener("click", event => { if (event.target === backdrop) finish(false); });
+    });
 }
 
 export function showGuestProtectedPage(action = "use this feature") {

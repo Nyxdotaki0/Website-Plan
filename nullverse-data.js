@@ -1,5 +1,5 @@
 import { supabase } from "./supabaseClient.js?v=20260818";
-import { getNullverseAccessContext, getGuestViewerContext, filterGuestSafeContent } from "./nullverse-guest.js?v=20260821-fix3";
+import { getNullverseAccessContext, getGuestViewerContext, filterGuestSafeContent } from "./nullverse-guest.js?v=20260907-phaseb1";
 
 export async function loadViewerContext(userId) {
     if (!userId) return getGuestViewerContext();

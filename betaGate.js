@@ -2,7 +2,7 @@ import { supabase } from "./supabaseClient.js?v=20260818";
 import {
     getNullverseAccessContext,
     showGuestProtectedPage
-} from "./nullverse-guest.js?v=20260821-fix3";
+} from "./nullverse-guest.js?v=20260907-phaseb1";
 
 function getAgeRoleFromBirthDate(birthDate) {
     const today = new Date();

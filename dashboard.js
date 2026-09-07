@@ -10,7 +10,7 @@ import {
     renderProfileImageCredit,
     escapeHtml,
     timeAgo
-} from "./nullverse-content-cards.js?v=20260820-3";
+} from "./nullverse-content-cards.js?v=20260907-phaseb1";
 import { fetchDashboardMetrics, loadViewerContext } from "./nullverse-data.js?v=20260821-fix2";
 
 const currentUser = await requireBetaAccess({ allowRestricted: false });

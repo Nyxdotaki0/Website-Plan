@@ -1,5 +1,5 @@
 import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
-import { showGuestActionPrompt } from "./nullverse-guest.js?v=20260821-fix3";
+import { showGuestActionPrompt, showAdultGuestGate } from "./nullverse-guest.js?v=20260907-phaseb1";
 import { supabase } from "./supabaseClient.js?v=20260818";
 import { initNullverseShell } from "./nullverse-shell.js?v=20260821-guest1";
 import {
@@ -9,7 +9,7 @@ import {
     renderEmptyCard,
     renderGalleryCard,
     renderSkeletonCards
-} from "./nullverse-content-cards.js?v=20260820-3";
+} from "./nullverse-content-cards.js?v=20260907-phaseb1";
 import { fetchDiscoverCreators, fetchGalleryFeed, loadViewerContext } from "./nullverse-data.js?v=20260821-fix2";
 
 let currentUser = null;
@@ -368,8 +368,8 @@ function getGallerySafetyDecision(item = {}) {
     const explicitlyBlocked = warnings.some(warning => blockedWarnings.has(warning));
     const isSensitive = warnings.length > 0 || censorMode === "blur" || censorMode === "hide" || isMature;
 
-    // Personal warning blocks still apply to signed-in viewers. Guest Mode is
-    // permanently Balanced and does not use an age/18+ hard block.
+    // Personal warning blocks still apply to signed-in viewers. Guest Mode stays
+    // Balanced, while Mature / Adult reveals require a separate 18+ confirmation.
     if (explicitlyBlocked) return { action: "hide", warnings, rating, reason: "blocked_preference" };
     if (!isGuest && isMature && ageRole !== "adult") return { action: "hide", warnings, rating, reason: "age_block" };
 
@@ -467,9 +467,14 @@ function closeGalleryWarningModal() {
     gate?.focus();
 }
 
-function revealPendingGalleryWarning() {
+async function revealPendingGalleryWarning() {
     const card = pendingWarningCard;
     if (!card) return closeGalleryWarningModal();
+
+    if (isGuest && card.dataset.galleryAdultOnly === "true") {
+        const allowed = await showAdultGuestGate();
+        if (!allowed) return;
+    }
 
     const itemId = String(card.dataset.galleryItemId || "");
     if (itemId) revealedWarningItemIds.add(itemId);
