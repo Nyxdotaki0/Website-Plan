@@ -12,6 +12,34 @@ const PREVIEW_ROLE_KEY = "nullverse_architect_guest_role";
 const GUEST_STYLE_ID = "nv-guest-runtime-style";
 const GUEST_ADULT_CONFIRM_KEY = "nullverse_guest_adult_confirmed_v1";
 
+// Signed-out public visitors are intentionally more limited than the full
+// private-beta account experience. These are the only product routes that may
+// initialize in read-only public-reader mode while public Guest Mode itself is
+// still disabled. All interaction guards remain active because public readers
+// are exposed to the page as guest-permission viewers.
+const PUBLIC_SIGNED_OUT_READER_ROUTES = new Set([
+    "index.html",
+    "explore.html",
+    "creators.html",
+    "gallery.html",
+    "creator-gallery.html",
+    "creator-gallery-item.html",
+    "literature.html"
+]);
+
+function getCurrentRouteFile() {
+    const raw = String(window.location.pathname || "")
+        .split("/")
+        .pop()
+        ?.trim()
+        .toLowerCase();
+    return raw || "index.html";
+}
+
+export function isSignedOutPublicReaderRoute() {
+    return PUBLIC_SIGNED_OUT_READER_ROUTES.has(getCurrentRouteFile());
+}
+
 export const GUEST_USER = Object.freeze({
     id: null,
     email: null,
@@ -114,6 +142,22 @@ export async function getNullverseAccessContext() {
         };
     }
 
+    // Public-reader access is deliberately route-scoped. It gives anonymous
+    // visitors the same read-only interaction restrictions as Guest Mode, but
+    // does not enable public Guest Mode for protected Nullverse pages. This is
+    // what keeps public galleries/literature viewable during closed beta while
+    // profiles, worlds, comics, creation tools, messaging, reporting, account
+    // pages, and moderation stay behind login/beta access.
+    if (isSignedOutPublicReaderRoute()) {
+        return {
+            mode: "public_reader",
+            isGuest: true,
+            isArchitectGuestPreview: false,
+            actualUser: null,
+            effectiveUser: { ...GUEST_USER, isPublicReader: true, __nullverseGuest: true }
+        };
+    }
+
     if (NULLVERSE_GUEST_FLAGS.publicGuestAccess) {
         return {
             mode: "guest",
@@ -154,7 +198,7 @@ export function hasGuestAdultConfirmation() {
 }
 
 export function clearGuestAdultConfirmation() {
-    try { localStorage.removeItem(GUEST_ADULT_CONFIRM_KEY); } catch {}
+    try { localStorage.removeItem(GUEST_ADULT_CONFIRM_KEY); } catch { }
 }
 
 export function isGuestBlockedAdultContent() {
@@ -231,7 +275,7 @@ export function showAdultGuestGate(options = {}) {
 
         const finish = value => { backdrop.remove(); resolve(value); };
         backdrop.querySelector("[data-nv-adult-confirm]")?.addEventListener("click", () => {
-            try { localStorage.setItem(GUEST_ADULT_CONFIRM_KEY, "true"); } catch {}
+            try { localStorage.setItem(GUEST_ADULT_CONFIRM_KEY, "true"); } catch { }
             finish(true);
         });
         backdrop.querySelector("[data-nv-adult-cancel]")?.addEventListener("click", () => finish(false));
