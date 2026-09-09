@@ -55,11 +55,8 @@ export async function initNullverseShell(options = {}) {
     }
 
     if (user && options.betaOnlyUser) {
-        const normalizedEmail = String(user.email || "").trim().toLowerCase();
-        const { data: betaAccess } = normalizedEmail
-            ? await supabase.from("beta_access").select("role").ilike("email", normalizedEmail).maybeSingle()
-            : { data: null };
-        if (!betaAccess) user = null;
+        const { data: betaRole } = await supabase.rpc("get_my_beta_role");
+        if (!betaRole) user = null;
     }
 
     if (user && !profile) {

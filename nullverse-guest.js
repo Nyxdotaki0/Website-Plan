@@ -73,13 +73,10 @@ export async function isVoidArchitectSessionUser(user) {
             .select("id, role, role_name, account_status")
             .eq("id", user.id)
             .maybeSingle(),
-        user.email
-            ? supabase
-                .from("beta_access")
-                .select("role")
-                .ilike("email", String(user.email).trim().toLowerCase())
-                .maybeSingle()
-            : Promise.resolve({ data: null })
+        supabase.rpc("get_my_beta_role").then(result => ({
+            data: result.data ? { role: result.data } : null,
+            error: result.error
+        }))
     ]);
 
     const profileRole = normalizeRole(profile?.role_name || profile?.role);

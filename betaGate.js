@@ -258,11 +258,7 @@ export async function requireBetaAccess(options = {}) {
         // through two long retry chains back-to-back.
         const [betaResult, profileResult] = await Promise.all([
             withRetry(
-                () => supabase
-                    .from("beta_access")
-                    .select("role")
-                    .ilike("email", normalizedEmail)
-                    .maybeSingle(),
+                () => supabase.rpc("get_my_beta_role"),
                 { attempts: 2, timeoutMs: 5000, delayMs: 300 }
             ),
             withRetry(
@@ -275,7 +271,8 @@ export async function requireBetaAccess(options = {}) {
             )
         ]);
 
-        const betaData = betaResult?.data || null;
+        const betaRole = betaResult?.data || null;
+        const betaData = betaRole ? { role: betaRole } : null;
         const betaError = betaResult?.error || null;
         const profile = profileResult?.data || null;
         const profileError = profileResult?.error || null;
@@ -315,53 +312,20 @@ export async function requireBetaAccess(options = {}) {
             return null;
         }
 
-        const currentAgeRole = getAgeRoleFromBirthDate(profile.birth_date);
-
-        if (
-            currentAgeRole !== "blocked" &&
-            currentAgeRole !== profile.age_role
-        ) {
-            await withTimeout(
-                supabase
-                    .from("profiles")
-                    .update({ age_role: currentAgeRole })
-                    .eq("id", user.id),
-                8000
-            );
-
-            profile.age_role = currentAgeRole;
+        // Refresh age classification and expired moderation state through a
+        // server-authoritative RPC. Browser code no longer writes protected
+        // account fields directly.
+        const refreshResult = await withRetry(
+            () => supabase.rpc("refresh_own_account_state"),
+            { attempts: 2, timeoutMs: 5000, delayMs: 250 }
+        );
+        if (refreshResult?.error) {
+            console.warn("Account state refresh failed:", refreshResult.error);
+            showConnectionError();
+            return null;
         }
-
-        let status = profile.account_status || "active";
-
-        const expiresAt = profile.moderation_expires_at
-            ? new Date(profile.moderation_expires_at)
-            : null;
-
-        if (
-            status !== "active" &&
-            expiresAt &&
-            expiresAt <= new Date()
-        ) {
-            const { error: restoreError } = await withTimeout(
-                supabase
-                    .from("profiles")
-                    .update({
-                        account_status: "active",
-                        moderation_expires_at: null,
-                        moderation_reason: null
-                    })
-                    .eq("id", user.id),
-                8000
-            );
-
-            if (!restoreError) {
-                status = "active";
-                profile.account_status = "active";
-                profile.moderation_expires_at = null;
-                profile.moderation_reason = null;
-            }
-        }
+        if (refreshResult?.data) Object.assign(profile, refreshResult.data);
+        const status = profile.account_status || "active";
 
         localStorage.setItem("nullverse_user_role", betaData.role);
         localStorage.setItem("nullverse_profile_role", profile.role || "creator");

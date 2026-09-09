@@ -301,6 +301,7 @@
                 text-underline-offset: 2px;
             }
     </style>
+    <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
 </head>
 <body>
     <div class="nullverse-stars"></div>
@@ -455,25 +456,6 @@
                 }
 
                 console.warn("Beta invite RPC check failed:", error);
-
-                const { data: directData, error: directError } = await withTimeout(
-                    supabaseClient
-                        .from("beta_access")
-                        .select("role")
-                        .ilike("email", normalizedEmail)
-                        .maybeSingle(),
-                    8000
-                );
-
-                if (!directError) {
-                    return {
-                        allowed: !!directData,
-                        checkFailed: false
-                    };
-                }
-
-                console.warn("Beta invite direct check failed:", directError);
-
                 return {
                     allowed: false,
                     checkFailed: true
@@ -501,17 +483,13 @@
             }
 
             try {
-                const { data: betaData, error: betaError } =
+                const { data: betaRole, error: betaError } =
                     await withTimeout(
-                        supabaseClient
-                            .from("beta_access")
-                            .select("role")
-                            .ilike("email", normalizedEmail)
-                            .maybeSingle(),
+                        supabaseClient.rpc("get_my_beta_access_role"),
                         8000
                     );
 
-                if (betaError || !betaData) {
+                if (betaError || !betaRole) {
                     console.warn("Authenticated beta access check failed:", betaError);
 
                     await supabaseClient.auth.signOut();
@@ -521,7 +499,7 @@
                     return false;
                 }
 
-                localStorage.setItem("nullverse_user_role", betaData.role || "tester");
+                localStorage.setItem("nullverse_user_role", betaRole || "tester");
 
                 return true;
 
@@ -637,7 +615,12 @@
             const scheduled = deletionProfile?.account_deletion_scheduled_for
                 ? new Date(deletionProfile.account_deletion_scheduled_for)
                 : null;
-            if (!scheduled || !Number.isFinite(scheduled.getTime()) || scheduled <= new Date()) return true;
+            if (!scheduled || !Number.isFinite(scheduled.getTime())) return true;
+            if (scheduled <= new Date()) {
+                await supabaseClient.auth.signOut();
+                message.textContent = "The 30-day deletion grace period has ended and this account is queued for final deletion. Contact Nullverse support if you believe this is an error.";
+                return false;
+            }
 
             const cancelDeletion = await new Promise(resolve => {
                 document.querySelector(".nv-delete-backdrop")?.remove();
@@ -662,16 +645,8 @@
                 return false;
             }
 
-            let cancelError = null;
             const rpc = await supabaseClient.rpc("cancel_account_deletion");
-            if (rpc.error) {
-                const fallback = await supabaseClient
-                    .from("profiles")
-                    .update({ account_deletion_requested_at: null, account_deletion_scheduled_for: null })
-                    .eq("id", user.id);
-                cancelError = fallback.error;
-            }
-            if (cancelError) {
+            if (rpc.error || rpc.data !== true) {
                 message.textContent = "Could not cancel the scheduled deletion. Contact Nullverse support before the deletion date.";
                 await supabaseClient.auth.signOut();
                 return false;

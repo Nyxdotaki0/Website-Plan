@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient.js?v=20260818";
+import { NULLVERSE_CONFIG } from "./nullverse-config.js?v=20260909-phasec1";
 
 export const NULLVERSE_POLICY_VERSION = "2026-09-07-beta-1";
 export const NULLVERSE_POLICY_EFFECTIVE_DATE = "September 7, 2026";
@@ -161,11 +162,36 @@ async function enforcePolicyAcceptance() {
   }
 }
 
+async function loadTurnstile() {
+  if (!NULLVERSE_CONFIG.turnstileSiteKey) return null;
+  if (window.turnstile) return window.turnstile;
+  await new Promise((resolve, reject) => {
+    const existing = document.querySelector('script[data-nv-turnstile-script]');
+    if (existing) {
+      const timer = setInterval(() => { if (window.turnstile) { clearInterval(timer); resolve(); } }, 50);
+      setTimeout(() => { clearInterval(timer); window.turnstile ? resolve() : reject(new Error("Turnstile did not load.")); }, 8000);
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    script.async = true;
+    script.defer = true;
+    script.dataset.nvTurnstileScript = "true";
+    script.onload = resolve;
+    script.onerror = () => reject(new Error("Verification could not load."));
+    document.head.appendChild(script);
+  });
+  return window.turnstile || null;
+}
+
 async function bindSupportForms() {
-  document.querySelectorAll("[data-nv-support-form]").forEach(form => {
+  document.querySelectorAll("[data-nv-support-form]").forEach(async form => {
     if (form.dataset.bound === "true") return;
     form.dataset.bound = "true";
     const status = form.querySelector("[data-nv-support-status]");
+    const turnstileMount = form.querySelector("[data-nv-turnstile]");
+    let turnstileToken = "";
+    let turnstileWidgetId = null;
 
     const params = new URLSearchParams(location.search);
     const categorySelect = form.querySelector('[name="category"]');
@@ -175,58 +201,52 @@ async function bindSupportForms() {
       if (option) categorySelect.value = wanted;
     }
 
+    if (turnstileMount && NULLVERSE_CONFIG.turnstileSiteKey) {
+      try {
+        const turnstile = await loadTurnstile();
+        turnstileWidgetId = turnstile?.render(turnstileMount, {
+          sitekey: NULLVERSE_CONFIG.turnstileSiteKey,
+          theme: "dark",
+          callback: token => { turnstileToken = token || ""; },
+          "expired-callback": () => { turnstileToken = ""; },
+          "error-callback": () => { turnstileToken = ""; }
+        });
+      } catch (error) {
+        console.warn("Turnstile unavailable:", error);
+      }
+    }
+
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      const data = new FormData(form);
-      const username = String(data.get("username") || "").trim();
-      const email = String(data.get("email") || "").trim();
-      const category = String(data.get("category") || "general").trim();
-      const subject = String(data.get("subject") || "").trim();
-      const message = String(data.get("message") || "").trim();
+      const payload = new FormData(form);
+      const email = String(payload.get("email") || "").trim();
+      const subject = String(payload.get("subject") || "").trim();
+      const message = String(payload.get("message") || "").trim();
       if (!email || !subject || !message) {
         status.textContent = "Email, subject, and message are required.";
         return;
       }
+      if (NULLVERSE_CONFIG.turnstileSiteKey && !turnstileToken) {
+        status.textContent = "Complete the verification before submitting.";
+        return;
+      }
 
+      payload.set("turnstileToken", turnstileToken);
       status.textContent = "Submitting your ticket…";
-      const { data: sessionData } = await supabase.auth.getSession();
-      const user = sessionData?.session?.user || null;
-      const ticketRef = `NV-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2,6).toUpperCase()}`;
-      let evidencePaths = [];
-      const files = [...form.querySelectorAll('input[type="file"]')].flatMap(input => [...(input.files || [])]).slice(0, 5);
-
       try {
-        if (files.length) {
-          for (const file of files) {
-            if (file.size > 10 * 1024 * 1024) throw new Error(`${file.name} is larger than 10 MB.`);
-            const owner = user?.id || "guest";
-            const safeName = String(file.name || "evidence").replace(/[^a-zA-Z0-9._-]/g, "_");
-            const path = `${owner}/${ticketRef}/${Date.now()}-${safeName}`;
-            const { error: uploadError } = await supabase.storage.from("support-evidence").upload(path, file, { upsert: false });
-            if (uploadError) throw uploadError;
-            evidencePaths.push(path);
-          }
-        }
-
-        const { error } = await supabase.from("support_tickets").insert({
-          reference_number: ticketRef,
-          user_id: user?.id || null,
-          username: username || null,
-          email,
-          category,
-          subject,
-          message,
-          evidence_paths: evidencePaths,
-          status: "open"
-        });
+        const { data, error } = await supabase.functions.invoke("submit-support-ticket", { body: payload });
         if (error) throw error;
+        if (!data?.ok) throw new Error(data?.error || "The ticket could not be submitted.");
+        const ticketRef = data.referenceNumber;
         form.reset();
+        turnstileToken = "";
+        if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId);
         status.textContent = `Ticket ${ticketRef} was submitted. Keep this reference number for follow-up. Nullverse aims to respond within 3–5 business days during beta, but response times are not guaranteed.`;
       } catch (error) {
         console.warn("Support ticket submission failed:", error);
-        status.textContent = error?.message?.includes("support_tickets") || error?.message?.includes("support-evidence")
-          ? "The Phase B support database is not installed yet. An administrator needs to apply phase-b-supabase.sql."
-          : (error?.message || "The ticket could not be submitted. Please try again.");
+        status.textContent = error?.message || "The ticket could not be submitted. Please try again.";
+        turnstileToken = "";
+        if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId);
       }
     });
   });

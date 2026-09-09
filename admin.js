@@ -30,6 +30,15 @@ const isStaff = Boolean(
     (currentRole === "void_architect" || currentRole === "moderator" || currentPermissions.length)
 );
 
+if (isStaff) {
+    const { data: aal, error: aalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aalError || aal?.currentLevel !== "aal2") {
+        const target = `mfa.html?return=${encodeURIComponent("admin.html")}`;
+        window.location.replace(target);
+        await new Promise(() => {});
+    }
+}
+
 const state = {
     activeTab: "reports",
     recoveryTab: "worlds",
@@ -837,9 +846,11 @@ async function saveUserRole(userId) {
     const { data: target } = await supabase.from("profiles").select("id,role,role_name").eq("id", userId).maybeSingle();
     if (!target || getRoleName(target) === "void_architect") return toast("Void Architect roles cannot be changed from this card.", "error");
 
-    const { error } = await supabase.from("profiles").update({ role: newRole, role_name: newRole }).eq("id", userId);
+    const { error } = await supabase.rpc("staff_change_user_role", {
+        p_target_user_id: userId,
+        p_new_role: newRole
+    });
     if (error) return toast(error.message, "error");
-    await writeModerationLog({ targetUserId: userId, action: "role_changed", reason: `Role changed to ${newRole}` });
     toast(`Role updated to ${formatRole(newRole)}.`, "success");
     await loadUsers();
 }
@@ -908,11 +919,12 @@ async function applyAccountModeration() {
 
     message.textContent = "Applying moderation action…";
     message.className = "admin-inline-message";
-    const { error } = await supabase.from("profiles").update({
-        account_status: action,
-        moderation_expires_at: action === "active" ? null : expiresAt,
-        moderation_reason: action === "active" ? null : reason
-    }).eq("id", user.id);
+    const { error } = await supabase.rpc("staff_moderate_user", {
+        p_target_user_id: user.id,
+        p_status: action,
+        p_reason: reason,
+        p_expires_at: action === "active" ? null : expiresAt
+    });
 
     if (error) {
         message.textContent = error.message;
@@ -920,7 +932,6 @@ async function applyAccountModeration() {
         return;
     }
 
-    await writeModerationLog({ targetUserId: user.id, action, reason, expiresAt });
     await safeNotify({
         recipientId: user.id,
         type: `account_${action}`,

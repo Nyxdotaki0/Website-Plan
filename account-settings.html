@@ -8290,6 +8290,7 @@
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
     <link rel="stylesheet" href="placement-studio-mobile.css?v=2">
     <script defer src="placement-studio-mobile.js?v=3"></script>
+    <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
 </head>
 <body data-page="settings" data-nv-beta-only-user="true" data-nv-active-only="true">
     <div class="nullverse-stars"></div>
@@ -8311,6 +8312,7 @@
                 <a id="profile-studio-index-link" href="#profile-mode" style="display:none;"><span>Profile Studio</span><span class="index-dot"></span></a>
                 <a href="#content-preferences"><span>Content Preferences</span><span class="index-dot"></span></a>
                 <a href="#account-security"><span>Account Security</span><span class="index-dot"></span></a>
+                <a href="#data-export"><span>Download My Data</span><span class="index-dot"></span></a>
                 <a href="#account-deletion"><span>Delete Account</span><span class="index-dot"></span></a>
                 <button id="open-blocked-users-button" type="button"><span>Blocked Users</span><span class="index-dot"></span></button>
             </aside>
@@ -8511,6 +8513,22 @@
                             <p id="password-message" class="message"></p>
                         </div>
                     </div>
+                    <div id="staff-mfa-settings" style="display:none;margin-top:18px;padding-top:18px;border-top:1px solid rgba(255,255,255,.10);">
+                        <h3 style="margin:0 0 8px;">Staff Multi-Factor Authentication</h3>
+                        <p class="help-text">Moderator and Void Architect accounts must verify a TOTP authenticator before staff tools are available.</p>
+                        <button type="button" class="button-muted" onclick="window.location.href='mfa.html?return=account-settings.html%23account-security'">Manage Staff MFA</button>
+                    </div>
+                </section>
+
+                <section id="data-export" class="panel">
+                    <div class="section-head">
+                        <div>
+                            <h2>Download My Data</h2>
+                            <p>Create a portable JSON copy of the account information, creations, interactions, messages you can access, and a manifest of files associated with your account.</p>
+                        </div>
+                    </div>
+                    <button id="download-account-data-button" type="button" onclick="downloadAccountData()">Create Data Export</button>
+                    <p id="data-export-status" class="message">Exports are generated securely for the signed-in account and are rate limited.</p>
                 </section>
 
                 <section id="account-deletion" class="panel nv-danger-zone">
@@ -8521,7 +8539,10 @@
                         </div>
                     </div>
                     <p id="account-deletion-status" class="message">No deletion request is currently scheduled.</p>
-                    <button class="nv-danger-button" type="button" onclick="openDeleteAccountDialog()">Request Account Deletion</button>
+                    <div class="button-row" style="margin-top:12px;">
+                        <button id="account-deletion-request-button" class="nv-danger-button" type="button" onclick="openDeleteAccountDialog()">Request Account Deletion</button>
+                        <button id="account-deletion-cancel-button" class="button-muted" type="button" style="display:none;" onclick="cancelAccountDeletion()">Cancel Scheduled Deletion</button>
+                    </div>
                     <p class="help-text">After the grace period, active account data and user content are scheduled for deletion. Limited legal, fraud, copyright, or serious safety records may be retained when required.</p>
                 </section>
 
@@ -12318,6 +12339,7 @@
 
             currentProfileRecord = profile;
             renderAccountDeletionStatus(profile);
+            renderPhaseCSecurity(profile);
             currentAvatarUrl = profile.avatar_url || "";
             currentBannerUrl = profile.banner_url || "";
             renderAccountImagePlacementPreviews();
@@ -25628,12 +25650,23 @@
 
         function renderAccountDeletionStatus(profile = {}) {
             const status = document.getElementById("account-deletion-status");
+            const requestButton = document.getElementById("account-deletion-request-button");
+            const cancelButton = document.getElementById("account-deletion-cancel-button");
             if (!status) return;
             const scheduled = profile.account_deletion_scheduled_for ? new Date(profile.account_deletion_scheduled_for) : null;
-            if (scheduled && Number.isFinite(scheduled.getTime()) && scheduled > new Date()) {
+            const validSchedule = scheduled && Number.isFinite(scheduled.getTime());
+            if (validSchedule && scheduled > new Date()) {
                 status.innerHTML = `Deletion is scheduled for <strong>${escapeHtml(scheduled.toLocaleString())}</strong>. You can cancel the request before that time.`;
+                if (requestButton) requestButton.style.display = "none";
+                if (cancelButton) cancelButton.style.display = "inline-flex";
+            } else if (validSchedule) {
+                status.innerHTML = `The 30-day grace period ended on <strong>${escapeHtml(scheduled.toLocaleString())}</strong>. Final deletion is queued and can no longer be canceled.`;
+                if (requestButton) requestButton.style.display = "none";
+                if (cancelButton) cancelButton.style.display = "none";
             } else {
                 status.textContent = "No deletion request is currently scheduled.";
+                if (requestButton) requestButton.style.display = "inline-flex";
+                if (cancelButton) cancelButton.style.display = "none";
             }
         }
 
@@ -25687,25 +25720,11 @@
             }
 
             errorBox.textContent = "Scheduling deletion…";
-            let scheduleError = null;
             const rpcResult = await supabaseClient.rpc("request_account_deletion");
             if (rpcResult.error) {
-                const requestedAt = new Date();
-                const scheduledFor = new Date(requestedAt.getTime() + 30 * 24 * 60 * 60 * 1000);
-                const fallback = await supabaseClient
-                    .from("profiles")
-                    .update({
-                        account_deletion_requested_at: requestedAt.toISOString(),
-                        account_deletion_scheduled_for: scheduledFor.toISOString()
-                    })
-                    .eq("id", currentUser.id);
-                scheduleError = fallback.error;
-            }
-
-            if (scheduleError) {
-                errorBox.textContent = scheduleError.message?.includes("account_deletion")
-                    ? "The Phase B database migration must be applied before account deletion can be scheduled."
-                    : (scheduleError.message || "Could not schedule account deletion.");
+                errorBox.textContent = rpcResult.error.message?.includes("account_deletion")
+                    ? "The Phase C database migration must be applied before account deletion can be scheduled."
+                    : (rpcResult.error.message || "Could not schedule account deletion.");
                 button.disabled = false;
                 return;
             }
@@ -25716,22 +25735,54 @@
 
         async function cancelAccountDeletion() {
             if (!currentUser) return false;
-            let error = null;
             const rpcResult = await supabaseClient.rpc("cancel_account_deletion");
-            if (rpcResult.error) {
-                const fallback = await supabaseClient
-                    .from("profiles")
-                    .update({ account_deletion_requested_at: null, account_deletion_scheduled_for: null })
-                    .eq("id", currentUser.id);
-                error = fallback.error;
-            }
-            if (!error) {
+            if (!rpcResult.error && rpcResult.data === true) {
                 currentProfileRecord.account_deletion_requested_at = null;
                 currentProfileRecord.account_deletion_scheduled_for = null;
                 renderAccountDeletionStatus(currentProfileRecord);
                 return true;
             }
+            console.warn("Could not cancel deletion:", rpcResult.error || "No pending deletion job was found.");
+            const status = document.getElementById("account-deletion-status");
+            if (status) status.textContent = rpcResult.error?.message || "Could not cancel the scheduled deletion.";
             return false;
+        }
+
+        function renderPhaseCSecurity(profile = {}) {
+            const staffMfa = document.getElementById("staff-mfa-settings");
+            if (!staffMfa) return;
+            const role = String(profile.role_name || profile.role || "creator").toLowerCase();
+            staffMfa.style.display = ["moderator", "void_architect"].includes(role) ? "block" : "none";
+        }
+
+        async function downloadAccountData() {
+            if (!currentUser) return;
+            const button = document.getElementById("download-account-data-button");
+            const status = document.getElementById("data-export-status");
+            if (!button || !status) return;
+            button.disabled = true;
+            status.textContent = "Creating your secure export…";
+            try {
+                const { data, error } = await supabaseClient.functions.invoke("export-user-data", { body: {} });
+                if (error) throw error;
+                if (!data || data.error) throw new Error(data?.error || "The export could not be generated.");
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement("a");
+                const date = new Date().toISOString().slice(0, 10);
+                link.href = url;
+                link.download = `nullverse-data-export-${date}.json`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                status.textContent = "Your export was created and downloaded. Keep it somewhere private.";
+            } catch (error) {
+                console.warn("Data export failed:", error);
+                status.textContent = error?.message || "Your export could not be created. Please try again later.";
+            } finally {
+                button.disabled = false;
+            }
         }
 
         async function changeEmail() {
@@ -28529,6 +28580,7 @@
         window.useEditingProfileSlotOnProfile = useEditingProfileSlotOnProfile;
         window.openDeleteAccountDialog = openDeleteAccountDialog;
         window.cancelAccountDeletion = cancelAccountDeletion;
+        window.downloadAccountData = downloadAccountData;
         window.changeEmail = changeEmail;
         window.changePassword = changePassword;
         window.logOut = logOut;

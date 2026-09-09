@@ -4728,6 +4728,7 @@
     <script defer src="placement-studio-mobile.js?v=3"></script>
     <link rel="stylesheet" href="nullverse-credit.css?v=20260820-3">
     <script src="nullverse-credit.js?v=20260820-3" defer></script>
+    <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
 </head>
 <body data-page="gallery" data-nv-beta-only-user="true" data-nv-active-only="true" data-nv-guest-mode="restricted" data-nv-guest-brand-href="self" data-nv-guest-login-return="true">
     <div id="gallery-page-style-backdrop" class="gallery-page-style-backdrop" aria-hidden="true"></div>
@@ -5228,16 +5229,15 @@
 
                 const user = access?.actualUser || null;
                 if (!user) return null;
-                const normalizedEmail = String(user.email || "").trim().toLowerCase();
                 let betaResult;
                 try {
-                    betaResult = await withGalleryRetry(() => supabase.from("beta_access").select("role").ilike("email", normalizedEmail).maybeSingle(), 2);
+                    betaResult = await withGalleryRetry(() => supabase.rpc("get_my_beta_access_role"), 2);
                 } catch (betaError) {
                     console.warn("Optional gallery beta check unavailable:", betaError);
                     return null;
                 }
-                const betaData = betaResult?.data || null;
-                if (!betaData) return null;
+                const betaRole = typeof betaResult?.data === "string" ? betaResult.data : null;
+                if (!betaRole) return null;
                 try {
                     const viewerResult = await withGalleryRetry(() => supabase
                         .from("profiles")

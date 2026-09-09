@@ -3822,6 +3822,7 @@
     </style>
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
     <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
+    <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
 </head>
 <body data-page="profile" data-nv-beta-only-user="true" data-nv-active-only="true">
     <div class="nullverse-stars"></div>
@@ -10216,30 +10217,17 @@
 
             showModerationMessage("Applying moderation action...");
 
-            const { error } = await supabase
-                .from("profiles")
-                .update({
-                    account_status: status,
-                    moderation_expires_at: status === "active" ? null : expiresAt,
-                    moderation_reason: status === "active" ? null : reason.trim()
-                })
-                .eq("id", profile.id);
+            const { error } = await supabase.rpc("staff_moderate_user", {
+                p_target_user_id: profile.id,
+                p_status: status,
+                p_reason: status === "active" ? "Account restored by moderation." : reason.trim(),
+                p_expires_at: status === "active" ? null : expiresAt
+            });
 
             if (error) {
                 showModerationMessage(error.message);
                 return;
             }
-
-            const logReason = status === "active" ? "Account restored by moderation." : reason.trim();
-            await supabase
-                .from("moderation_logs")
-                .insert({
-                    target_user_id: profile.id,
-                    moderator_id: currentUser.id,
-                    action: status,
-                    reason: logReason,
-                    expires_at: expiresAt
-                });
 
             const moderationCopy = {
                 restricted: `Your Nullverse account was restricted by moderation. Reason: ${reason.trim()}`,
