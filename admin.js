@@ -86,6 +86,10 @@ function canModerateCommunityContent() {
     return currentRole === "void_architect" || currentRole === "moderator" || canModerateWorlds(currentPermissions) || canModerateAdditions(currentPermissions);
 }
 
+function canPermanentlyDeleteWorlds() {
+    return ["void_architect", "moderator"].includes(currentRole) && canModerateWorlds(currentPermissions);
+}
+
 function bindInterface() {
     document.querySelectorAll("[data-admin-tab]").forEach(button => {
         button.addEventListener("click", () => switchTab(button.dataset.adminTab));
@@ -372,8 +376,14 @@ function renderReportCard(report) {
 }
 
 function renderPrimaryTargetAction(report, target) {
-    if (target.action === "hide-world" && canModerateWorlds(currentPermissions) && target.status !== "hidden") {
-        return `<button class="admin-button danger" type="button" data-report-action="hide-world" data-report-id="${escapeAttr(report.id)}">Hide ${escapeHtml(target.contentLabel)}</button>`;
+    if (target.action === "hide-world" && canModerateWorlds(currentPermissions)) {
+        const hideButton = target.status !== "hidden"
+            ? `<button class="admin-button danger" type="button" data-report-action="hide-world" data-report-id="${escapeAttr(report.id)}">Hide ${escapeHtml(target.contentLabel)}</button>`
+            : "";
+        const deleteButton = canPermanentlyDeleteWorlds()
+            ? `<button class="admin-button danger" type="button" data-report-action="delete-world" data-report-id="${escapeAttr(report.id)}">Delete ${escapeHtml(target.contentLabel)} Permanently</button>`
+            : "";
+        return `${hideButton}${deleteButton}`;
     }
     if (target.action === "hide-addition" && canModerateAdditions(currentPermissions) && target.status !== "hidden") {
         return `<button class="admin-button danger" type="button" data-report-action="hide-addition" data-report-id="${escapeAttr(report.id)}">Hide Addition</button>`;
@@ -533,6 +543,7 @@ async function handleReportClick(event) {
     if (action === "evidence") return openReportEvidence(report);
     if (action === "moderate-user") return openAccountModeration(report.reported_user_id, getReportNote(report.id));
     if (action === "hide-world") return hideReportedWorld(report);
+    if (action === "delete-world") return deleteReportedWorld(report);
     if (action === "hide-addition") return hideReportedAddition(report);
     if (action === "hide-gallery") return hideReportedGallery(report);
     if (action === "delete-gallery") return deleteReportedGallery(report);
@@ -659,6 +670,30 @@ async function hideReportedWorld(report) {
     await safeNotify({ recipientId: world.owner_id, worldId: world.id, type: "world_hidden", message: `Your ${label} "${world.title || "Untitled"}" was hidden by moderation. Reason: ${note}`, link: "dashboard.html" });
     await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
     toast(`${capitalize(label)} hidden and report resolved.`, "success");
+    await Promise.allSettled([loadReports(), loadMetrics()]);
+}
+
+async function deleteReportedWorld(report) {
+    const note = requireCaseNote(report);
+    if (!note) return;
+    const world = state.reportContext.worlds.get(report.world_id);
+    if (!world) return toast("This creation could not be loaded.", "error");
+
+    const confirmedReason = await requestPermanentWorldDeletion({
+        title: world.title || "Untitled",
+        contentType: world.content_type,
+        initialReason: note
+    });
+    if (!confirmedReason) return;
+
+    const noteBox = document.querySelector(`[data-report-note="${cssEscape(report.id)}"]`);
+    if (noteBox) noteBox.value = confirmedReason;
+
+    const result = await deleteWorldForModeration(world.id, confirmedReason);
+    if (!result.ok) return toast(formatPermanentDeleteError(result.error), "error");
+
+    await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    toast(`${capitalize(contentLabel(world.content_type))} permanently deleted and report resolved.`, "success");
     await Promise.allSettled([loadReports(), loadMetrics()]);
 }
 
@@ -1020,6 +1055,7 @@ function renderRecoveryCard(item) {
             <div class="admin-case-actions">
                 <a class="admin-button" href="${escapeAttr(link)}">Open Target</a>
                 <button class="admin-button good" type="button" data-recovery-action="restore-${escapeAttr(kind)}" data-target-id="${escapeAttr(item.id)}">Restore</button>
+                ${kind === "world" && canPermanentlyDeleteWorlds() ? `<button class="admin-button danger" type="button" data-recovery-action="delete-world" data-target-id="${escapeAttr(item.id)}">Delete Permanently</button>` : ""}
                 ${kind === "gallery" && canDeleteContent(currentPermissions) ? `<button class="admin-button danger" type="button" data-recovery-action="delete-gallery" data-target-id="${escapeAttr(item.id)}">Delete Permanently</button>` : ""}
             </div>
         </article>`;
@@ -1031,6 +1067,7 @@ async function handleRecoveryClick(event) {
     const action = button.dataset.recoveryAction;
     const id = button.dataset.targetId;
     if (action === "restore-world") await restoreWorld(id);
+    if (action === "delete-world") await deleteWorldFromRecovery(id);
     if (action === "restore-addition") await restoreAddition(id);
     if (action === "restore-gallery") await restoreGallery(id);
     if (action === "delete-gallery") await deleteGalleryFromRecovery(id);
@@ -1047,6 +1084,28 @@ async function restoreWorld(id, reason = "Restored by moderation console.") {
     toast(`${capitalize(label)} restored.`, "success");
     await Promise.allSettled([loadRecovery(), loadMetrics()]);
     return true;
+}
+
+async function deleteWorldFromRecovery(id) {
+    if (!canPermanentlyDeleteWorlds()) return toast("Your role cannot permanently delete worlds.", "error");
+    const { data: world, error: loadError } = await supabase
+        .from("worlds")
+        .select("id,title,owner_id,content_type,moderation_reason")
+        .eq("id", id)
+        .maybeSingle();
+    if (loadError || !world) return toast(loadError?.message || "Creation not found.", "error");
+
+    const reason = await requestPermanentWorldDeletion({
+        title: world.title || "Untitled",
+        contentType: world.content_type,
+        initialReason: world.moderation_reason || ""
+    });
+    if (!reason) return;
+
+    const result = await deleteWorldForModeration(world.id, reason);
+    if (!result.ok) return toast(formatPermanentDeleteError(result.error), "error");
+    toast(`${capitalize(contentLabel(world.content_type))} permanently deleted.`, "success");
+    await Promise.allSettled([loadRecovery(), loadMetrics()]);
 }
 
 async function restoreAddition(id, reason = "Restored by moderation console.") {
@@ -1472,6 +1531,77 @@ async function setGalleryItemVisible(id) {
         if (!isSchemaColumnError(error)) break;
     }
     return { ok: false, error: lastError || new Error("Could not restore Gallery item.") };
+}
+
+async function deleteWorldForModeration(id, reason) {
+    const targetId = extractUuid(id);
+    if (!targetId) return { ok: false, error: new Error("Invalid world ID.") };
+    if (!canPermanentlyDeleteWorlds()) return { ok: false, error: new Error("Moderator or Void Architect role required.") };
+    try {
+        const rpc = await supabase.rpc("staff_delete_world_permanently", {
+            p_world_id: targetId,
+            p_reason: String(reason || "").trim()
+        });
+        return rpc.error ? { ok: false, error: rpc.error } : { ok: true, data: rpc.data };
+    } catch (error) {
+        return { ok: false, error };
+    }
+}
+
+function formatPermanentDeleteError(error) {
+    const message = String(error?.message || error || "Could not permanently delete this creation.");
+    if (isMissingRpcError(error)) return "The staff world deletion migration has not been applied yet. Run supabase db push, then try again.";
+    if (message.toLowerCase().includes("mfa")) return "Staff MFA verification is required before permanent deletion. Verify MFA, then try again.";
+    return message;
+}
+
+function requestPermanentWorldDeletion({ title, contentType, initialReason = "" }) {
+    return new Promise(resolve => {
+        document.getElementById("nv-world-permanent-delete-modal")?.remove();
+        const label = contentLabel(contentType);
+        const modal = document.createElement("div");
+        modal.id = "nv-world-permanent-delete-modal";
+        modal.className = "nv-delete-backdrop";
+        modal.innerHTML = `
+            <section class="nv-delete-card" role="dialog" aria-modal="true" aria-labelledby="nv-world-permanent-delete-title">
+                <p class="nv-legal-kicker">Permanent Moderation Action</p>
+                <h2 id="nv-world-permanent-delete-title">Delete this ${escapeHtml(label)} permanently?</h2>
+                <p><strong>${escapeHtml(title)}</strong> will be removed with its associated creator content. Nullverse keeps the moderation/security audit record, but the creation cannot be restored afterward.</p>
+                <label style="display:grid;gap:7px;margin-top:16px;color:#c9c9d2;font-weight:700">
+                    Moderation reason
+                    <textarea data-world-delete-reason rows="4" placeholder="Document why permanent removal is necessary…" style="padding:11px 12px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:#0d0d12;color:white;resize:vertical">${escapeHtml(initialReason)}</textarea>
+                </label>
+                <label style="display:grid;gap:7px;margin-top:14px;color:#c9c9d2;font-weight:700">
+                    Type DELETE to confirm
+                    <input data-world-delete-phrase autocomplete="off" style="padding:11px 12px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:#0d0d12;color:white">
+                </label>
+                <p class="nv-policy-error" data-world-delete-error aria-live="polite"></p>
+                <div class="nv-delete-actions">
+                    <button type="button" data-world-delete-cancel>Cancel</button>
+                    <button type="button" class="primary nv-danger-button" data-world-delete-confirm>Delete Permanently</button>
+                </div>
+            </section>`;
+
+        let settled = false;
+        const finish = value => {
+            if (settled) return;
+            settled = true;
+            modal.remove();
+            resolve(value);
+        };
+        modal.addEventListener("click", event => { if (event.target === modal) finish(""); });
+        modal.querySelector("[data-world-delete-cancel]")?.addEventListener("click", () => finish(""));
+        modal.querySelector("[data-world-delete-confirm]")?.addEventListener("click", () => {
+            const reason = modal.querySelector("[data-world-delete-reason]")?.value.trim() || "";
+            const phrase = modal.querySelector("[data-world-delete-phrase]")?.value.trim() || "";
+            const errorBox = modal.querySelector("[data-world-delete-error]");
+            if (reason.length < 8) return errorBox.textContent = "Enter a clear moderation reason of at least 8 characters.";
+            if (phrase !== "DELETE") return errorBox.textContent = "Type DELETE exactly to confirm permanent deletion.";
+            finish(reason);
+        });
+        document.body.appendChild(modal);
+        setTimeout(() => modal.querySelector("[data-world-delete-reason]")?.focus(), 0);
+    });
 }
 
 async function deleteGalleryItem(id, reason) {
