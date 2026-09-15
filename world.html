@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="icon" type="image/png" href="favicon.png">
     <title>World - Nullverse</title>
 
@@ -1032,6 +1032,8 @@
     <script src="nullverse-credit.js?v=20260820-3" defer></script>
     <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
+    <link rel="stylesheet" href="legal-trust.css?v=20260915-1">
+    <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
 </head>
 
 <body data-page="world" data-nv-beta-only-user="true" data-nv-active-only="true">
@@ -3326,39 +3328,21 @@
                 canModerateContentOwner(currentProfile, world.ownerProfile)
             ) {
                 html += `
-                                                                                                <div style="margin-top:16px;padding:14px;border:1px solid var(--border-color);border-radius:14px;background:rgba(255,255,255,0.04);">
-                                                                                                    <strong>World Moderation</strong>
-                                                                                                    <p class="empty">Status: ${escapeHtml(world.moderation_status || "visible")}</p>
-
-                                                                                                    <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                                                                                                        <button class="button" onclick="setWorldModerationStatus('visible')">
-                                                                                                            Restore World
-                                                                                                        </button>
-
-                                                                                                        <div style="width:100%;margin-top:10px;">
-                                                                                        <label class="empty">Reason for hiding</label>
-                                                                                        <input id="world-hide-reason"
-                                                                                               placeholder="Reason shown to creator..."
-                                                                                               style="
-                                                                                                   width:100%;
-                                                                                                   box-sizing:border-box;
-                                                                                                   margin-top:8px;
-                                                                                                   padding:10px;
-                                                                                                   border-radius:10px;
-                                                                                                   border:1px solid var(--border-color);
-                                                                                                   background:rgba(0,0,0,.28);
-                                                                                                   color:var(--text-primary);
-                                                                                               ">
-</div>
-
-<button class="button" onclick="setWorldModerationStatus('hidden')">
-                                                                                        Hide World
-</button>
-                                                                                                    </div>
-
-                                                                                                    <p id="world-moderation-message" class="empty"></p>
-                                                                                                </div>
-                                                                                            `;
+                    <div class="nv-world-moderation-panel">
+                        <strong>World Moderation</strong>
+                        <p class="empty">Status: ${escapeHtml(world.moderation_status || "visible")}</p>
+                        <div class="nv-world-moderation-actions">
+                            <button class="button" type="button" onclick="setWorldModerationStatus('visible')">Restore World</button>
+                            <div class="nv-world-moderation-field">
+                                <label class="empty" for="world-hide-reason">Moderation reason</label>
+                                <input id="world-hide-reason" placeholder="Reason shown to the creator…" autocomplete="off">
+                            </div>
+                            <button class="button" type="button" onclick="setWorldModerationStatus('hidden')">Hide World</button>
+                            <button class="button nv-world-delete-button" type="button" onclick="openWorldPermanentDeleteDialog()">Delete World Permanently</button>
+                        </div>
+                        <p id="world-moderation-message" class="empty" aria-live="polite"></p>
+                    </div>
+                `;
             }
 
             container.innerHTML = html;
@@ -3671,6 +3655,84 @@
                 window.location.reload();
             }, 700);
         };
+
+        window.openWorldPermanentDeleteDialog = function () {
+            if (
+                !currentWorld ||
+                !currentUser ||
+                !canModerateWorlds(currentPermissions) ||
+                !canModerateContentOwner(currentProfile, currentWorld.ownerProfile)
+            ) return;
+
+            document.querySelector(".nv-world-delete-backdrop")?.remove();
+            const existingReason = document.getElementById("world-hide-reason")?.value.trim() || "";
+            const backdrop = document.createElement("div");
+            backdrop.className = "nv-delete-backdrop nv-world-delete-backdrop";
+            backdrop.innerHTML = `
+                <section class="nv-delete-card" role="dialog" aria-modal="true" aria-labelledby="nv-world-delete-title">
+                    <p class="nv-legal-kicker">Permanent Moderation Action</p>
+                    <h2 id="nv-world-delete-title">Delete this world permanently?</h2>
+                    <p>This removes <strong>${escapeHtml(currentWorld.title || "Untitled World")}</strong> and its world content from Nullverse. The moderation reason and security audit record are retained, but the world itself cannot be restored afterward.</p>
+                    <label style="display:grid;gap:7px;margin-top:16px;color:#c9c9d2;font-weight:700">
+                        Moderation reason
+                        <textarea id="nv-world-delete-reason" rows="4" placeholder="Explain the policy or safety reason for permanent deletion…" style="padding:11px 12px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:#0d0d12;color:white;resize:vertical">${escapeHtml(existingReason)}</textarea>
+                    </label>
+                    <label style="display:grid;gap:7px;margin-top:14px;color:#c9c9d2;font-weight:700">
+                        Type DELETE to confirm
+                        <input id="nv-world-delete-phrase" autocomplete="off" style="padding:11px 12px;border-radius:11px;border:1px solid rgba(255,255,255,.14);background:#0d0d12;color:white">
+                    </label>
+                    <p class="nv-policy-error" data-nv-world-delete-error aria-live="polite"></p>
+                    <div class="nv-delete-actions">
+                        <button type="button" data-nv-world-delete-cancel>Cancel</button>
+                        <button type="button" class="primary nv-danger-button" data-nv-world-delete-confirm>Delete Permanently</button>
+                    </div>
+                </section>`;
+
+            const close = () => backdrop.remove();
+            backdrop.querySelector("[data-nv-world-delete-cancel]")?.addEventListener("click", close);
+            backdrop.addEventListener("click", event => { if (event.target === backdrop) close(); });
+            backdrop.querySelector("[data-nv-world-delete-confirm]")?.addEventListener("click", () => deleteWorldPermanently(backdrop));
+            document.body.appendChild(backdrop);
+            setTimeout(() => backdrop.querySelector("#nv-world-delete-reason")?.focus(), 0);
+        };
+
+        async function deleteWorldPermanently(backdrop) {
+            if (!currentWorld || !backdrop) return;
+            const reason = backdrop.querySelector("#nv-world-delete-reason")?.value.trim() || "";
+            const phrase = backdrop.querySelector("#nv-world-delete-phrase")?.value.trim() || "";
+            const errorBox = backdrop.querySelector("[data-nv-world-delete-error]");
+            const confirmButton = backdrop.querySelector("[data-nv-world-delete-confirm]");
+
+            if (reason.length < 8) {
+                errorBox.textContent = "Enter a clear moderation reason of at least 8 characters.";
+                return;
+            }
+            if (phrase !== "DELETE") {
+                errorBox.textContent = "Type DELETE exactly to confirm permanent deletion.";
+                return;
+            }
+
+            confirmButton.disabled = true;
+            errorBox.textContent = "Deleting world and recording the moderation action…";
+
+            const { error } = await supabase.rpc("staff_delete_world_permanently", {
+                p_world_id: currentWorld.id,
+                p_reason: reason
+            });
+
+            if (error) {
+                const text = String(error.message || "Could not permanently delete this world.");
+                errorBox.textContent = text.includes("MFA")
+                    ? "Staff MFA verification is required before a permanent deletion. Open the moderation console or MFA page, verify, then try again."
+                    : text;
+                confirmButton.disabled = false;
+                return;
+            }
+
+            errorBox.style.color = "#a8efbb";
+            errorBox.textContent = "World permanently deleted. The moderation audit record was saved.";
+            setTimeout(() => { window.location.href = "admin.html"; }, 650);
+        }
 
         function showNotFound(message) {
             document.getElementById("world-title").textContent = "World not found";
