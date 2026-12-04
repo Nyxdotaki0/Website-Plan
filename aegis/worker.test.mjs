@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {classify,handle} from './worker.mjs';
+const req=(path,agent='Mozilla/5.0',method='GET')=>new Request('https://preview.nullverse.dev'+path,{method,headers:{'user-agent':agent,'cf-connecting-ip':'192.0.2.1','x-nullverse-aegis-origin':'spoof'}});
+const ctx={waitUntil(){}};
+const good={limit:async()=>({success:true})}, bad={limit:async()=>({success:false})};
+const env={AEGIS_PAGES:good,AEGIS_MEDIA:good};
+const origin=async r=>new Response(r.headers.get('x-nullverse-aegis-origin')||'ok');
+test('known AI agents are denied, including lowercase and versioned agents',async()=>{for(const agent of ['GPTBot/1.0','Mozilla (compatible; ClaudeBot/1.0)','ccbot','Bytespider','OAI-SearchBot'])assert.equal((await handle(req('/literature.html',agent),env,ctx,origin)).status,403);});
+test('robots stays accessible to AI agents',async()=>assert.equal((await handle(req('/robots.txt','GPTBot'),env,ctx,origin)).status,200));
+test('normal guest and editor pages remain accessible',async()=>{for(const p of ['/','/creator-gallery.html','/literature.html','/edit-world.html','/showcase','/admin.html'])assert.equal((await handle(req(p),env,ctx,origin)).status,200);});
+test('page bursts and media bursts independently blocked',async()=>{const r=await handle(req('/literature.html'),{...env,AEGIS_PAGES:bad},ctx,origin);assert.equal(r.status,429);assert.equal(r.headers.get('retry-after'),'60');assert.equal((await handle(req('/a.webp?v=1'),{...env,AEGIS_MEDIA:bad},ctx,origin)).status,429);assert.equal((await handle(req('/a.webp'),{...env,AEGIS_PAGES:bad},ctx,origin)).status,200);});
+test('scripts and normal non-read requests pass',async()=>{assert.equal(classify(req('/admin.js')),'pass');assert.equal(classify(req('/login.html','Mozilla','POST')),'pass');});
+test('origin secret overwritten or stripped',async()=>{assert.equal(await (await handle(req('/'),env,ctx,origin)).text(),'ok');assert.equal(await (await handle(req('/'),{...env,AEGIS_ORIGIN_SECRET:'test-secret'},ctx,origin)).text(),'test-secret');});
+test('limiter failure preserves browsing',async()=>assert.equal((await handle(req('/'),{...env,AEGIS_PAGES:{limit:async()=>{throw Error('offline')}}},ctx,origin)).status,200));

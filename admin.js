@@ -62,6 +62,10 @@ if (!isStaff) {
     accessPanel.innerHTML = `<p class="admin-empty">Signed in as <strong>${escapeHtml(currentProfile.display_name || currentProfile.username || "Staff")}</strong> · ${escapeHtml(formatRole(currentRole))}. Actions are permission-aware and written to the existing moderation audit systems.</p>`;
     document.getElementById("staff-summary").innerHTML = `<span class="admin-live-dot"></span><div><strong>${escapeHtml(formatRole(currentRole))} workspace active</strong><span>${escapeHtml(permissionSummary())}</span></div>`;
     adminContent.hidden = false;
+    if (currentRole === "void_architect") {
+        document.getElementById("aegis-tab").hidden = false;
+        document.getElementById("aegis-refresh").addEventListener("click", loadAegis);
+    }
     bindInterface();
     await Promise.allSettled([loadMetrics(), loadReports()]);
 }
@@ -166,6 +170,7 @@ function bindModal(modalId, closeId, closer) {
 }
 
 async function switchTab(name) {
+    if (name === "aegis" && currentRole !== "void_architect") return;
     state.activeTab = name;
     document.querySelectorAll("[data-admin-tab]").forEach(button => button.classList.toggle("active", button.dataset.adminTab === name));
     document.querySelectorAll("[data-admin-panel]").forEach(panel => panel.classList.toggle("active", panel.dataset.adminPanel === name));
@@ -175,6 +180,7 @@ async function switchTab(name) {
     if (name === "appeals") await loadAppeals();
     if (name === "support") await loadSupportTickets();
     if (name === "activity") await loadActivity();
+    if (name === "aegis") await loadAegis();
 }
 
 async function loadMetrics() {
@@ -1759,4 +1765,25 @@ function toast(message, type = "") {
     element.textContent = message || "";
     element.className = `admin-toast ${type} show`.trim();
     state.toastTimer = setTimeout(() => element.classList.remove("show"), 3600);
+}
+
+async function loadAegis() {
+    if (currentRole !== "void_architect") return;
+    const status = document.getElementById("aegis-status");
+    const metrics = document.getElementById("aegis-metrics");
+    const buckets = document.getElementById("aegis-buckets");
+    const refresh = document.getElementById("aegis-refresh");
+    refresh.disabled = true; status.textContent = "Loading verified backend records…";
+    metrics.replaceChildren(); buckets.replaceChildren();
+    try {
+        const {data,error} = await supabase.rpc("aegis_admin_overview");
+        if (error || !data) throw error || new Error("No response");
+        for (const [key,label] of [["ai_agent","AI user-agent blocks"],["page_rate","Page rate-limit blocks"],["media_rate","Media rate-limit blocks"]]) {
+            const tile=document.createElement("div"); const value=document.createElement("strong"); const caption=document.createElement("span");
+            value.textContent=Number(data.events?.[key] || 0).toLocaleString(); caption.textContent=label+" · recorded, 7 days"; tile.append(value,caption); metrics.append(tile);
+        }
+        for (const bucket of data.buckets || []) { const li=document.createElement("li"); li.textContent=bucket.name+" — "+(bucket.public?"Public: direct URL exposure":"Private: verify access policies"); buckets.append(li); }
+        status.textContent=data.last_event?"Latest recorded event hour: "+new Date(data.last_event).toLocaleString():"No Worker events recorded yet. Deployment and telemetry status are unverified.";
+    } catch (error) { status.textContent="Aegis data unavailable. Verify the monitoring migration and your MFA session."; console.warn("Aegis overview unavailable",error?.code); }
+    finally { refresh.disabled=false; }
 }
