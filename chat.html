@@ -13,7 +13,7 @@
 
     <link rel="stylesheet" href="theme.css?v=25">
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
-    <link rel="stylesheet" href="chat.css?v=5">
+    <link rel="stylesheet" href="chat.css?v=20261204-aegis11">
     <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
     <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
@@ -154,6 +154,7 @@
         import { setupNotificationBadge } from "./notificationBadge.js";
         import { setupMessageBadge } from "./messageBadge.js";
         import { optimizeImage } from "./imageUtils.js";
+        import { chatAttachmentPath, downloadChatAttachment } from "./aegis-chat-media.js?v=20261204-aegis11";
 
         const currentUser = await requireBetaAccess({ allowRestricted: false });
 
@@ -201,6 +202,63 @@
         let initialMessageLoad = true;
         let selectedImageObjectUrl = "";
         let loadedMessages = new Map();
+        let attachmentObserver = null;
+        let attachmentGeneration = 0;
+        let loadGeneration = 0;
+        const attachmentURLs = new Map();
+        const attachmentPending = new Map();
+        function clearChatAttachments() {
+            attachmentGeneration++;
+            attachmentObserver?.disconnect();
+            attachmentObserver = null;
+            attachmentPending.clear();
+            for (const url of attachmentURLs.values()) URL.revokeObjectURL(url);
+            attachmentURLs.clear();
+            if (imageLightbox.classList.contains("open")) closeImageLightbox();
+        }
+        async function resolveChatAttachment(id) {
+            const message = loadedMessages.get(String(id));
+            const path = chatAttachmentPath(message?.image_url, message?.sender_id, conversationId);
+            if (!path) throw new Error("Attachment unavailable");
+            if (attachmentURLs.has(path)) return attachmentURLs.get(path);
+            if (attachmentPending.has(path)) return attachmentPending.get(path);
+            const generation = attachmentGeneration;
+            const pending = (async () => {
+                const blob = await downloadChatAttachment(supabase, path);
+                if (generation !== attachmentGeneration) throw new Error("Chat changed");
+                const url = URL.createObjectURL(blob);
+                attachmentURLs.set(path, url);
+                return url;
+            })();
+            attachmentPending.set(path, pending);
+            try { return await pending; }
+            finally { if (attachmentPending.get(path) === pending) attachmentPending.delete(path); }
+        }
+        async function renderChatAttachment(button) {
+            const id = button.dataset.messageImageId;
+            try {
+                const url = await resolveChatAttachment(id);
+                if (!button.isConnected) return;
+                const img = document.createElement("img");
+                img.className = "chat-message-image";
+                img.alt = "Message image";
+                img.src = url;
+                button.replaceChildren(img);
+            } catch {
+                if (button.isConnected) button.textContent = "Image unavailable — tap to retry";
+            }
+        }
+        function observeChatAttachments() {
+            const buttons = messagesContainer.querySelectorAll("[data-message-image-id]");
+            if (!("IntersectionObserver" in window)) return; // Click still loads the attachment.
+            attachmentObserver = new IntersectionObserver(entries => {
+                for (const entry of entries) if (entry.isIntersecting) {
+                    attachmentObserver?.unobserve(entry.target);
+                    void renderChatAttachment(entry.target);
+                }
+            }, {root: messagesScroll, rootMargin: "150px"});
+            buttons.forEach(button => attachmentObserver.observe(button));
+        }
 
         if (!conversationId) {
             alert("No conversation selected.");
@@ -254,6 +312,7 @@
             workspaceResizeObserver?.disconnect();
             supabase.removeChannel(chatChannel);
             revokeSelectedImagePreview();
+            clearChatAttachments();
         });
 
         function scheduleRealtimeRefresh() {
@@ -397,9 +456,14 @@
                     return;
                 }
 
-                const imageButton = event.target.closest("[data-message-image]");
+                const imageButton = event.target.closest("[data-message-image-id]");
                 if (imageButton) {
-                    openImageLightbox(imageButton.dataset.messageImage);
+                    void resolveChatAttachment(imageButton.dataset.messageImageId).then(url => {
+                        if (imageButton.isConnected) {
+                            void renderChatAttachment(imageButton);
+                            openImageLightbox(url);
+                        }
+                    }).catch(() => { if (imageButton.isConnected) imageButton.textContent = "Image unavailable — tap to retry"; });
                 }
             });
 
@@ -511,6 +575,7 @@
         }
 
         async function loadMessages() {
+            const generation = ++loadGeneration;
             const wasNearBottom = isNearMessageBottom();
             messagesContainer.setAttribute("aria-busy", "true");
 
@@ -522,7 +587,10 @@
                 .is("deleted_at", null)
                 .order("created_at", { ascending: true });
 
+            if (generation !== loadGeneration) return;
+            clearChatAttachments();
             if (error) {
+                loadedMessages.clear();
                 messagesContainer.innerHTML = `
                             <div class="chat-error">
                                 <strong>Messages could not load</strong>
@@ -552,6 +620,7 @@
                 .find(message => message.sender_id === currentUser.id);
 
             messagesContainer.innerHTML = renderMessageTimeline(messages, newestMyMessage?.id);
+            observeChatAttachments();
             messagesContainer.setAttribute("aria-busy", "false");
 
             requestAnimationFrame(() => {
@@ -590,9 +659,7 @@
 
             const image = message.image_url
                 ? `
-                            <button class="chat-image-button" type="button" data-message-image="${escapeAttribute(message.image_url)}" aria-label="Open message image">
-                                <img class="chat-message-image" src="${escapeAttribute(message.image_url)}" alt="Message image" loading="lazy">
-                            </button>
+                            <button class="chat-image-button chat-private-attachment" type="button" data-message-image-id="${escapeAttribute(message.id)}" aria-label="Open message image">View attachment</button>
                         `
                 : "";
 
@@ -693,10 +760,10 @@
                         quality: .82
                     });
 
-                    const filePath = `${currentUser.id}/${conversationId}/${Date.now()}-chat.webp`;
+                    const filePath = `${currentUser.id}/${conversationId}/${crypto.randomUUID()}-chat.webp`;
                     const { error: uploadError } = await supabase.storage
                         .from("chat-images")
-                        .upload(filePath, optimized, { upsert: true });
+                        .upload(filePath, optimized, { upsert: false, contentType: "image/webp", cacheControl: "0" });
 
                     if (uploadError) throw uploadError;
 
@@ -865,14 +932,10 @@
 
             if (message?.image_url) {
                 try {
-                    const marker = "/storage/v1/object/public/chat-images/";
-                    const index = String(message.image_url).indexOf(marker);
-                    if (index >= 0) {
-                        const path = decodeURIComponent(String(message.image_url).slice(index + marker.length).split("?")[0]);
-                        if (path) {
-                            const { error: storageError } = await supabase.storage.from("chat-images").remove([path]);
-                            if (storageError) console.warn("Deleted message row, but could not remove its image object.", storageError);
-                        }
+                    const path = chatAttachmentPath(message.image_url, currentUser.id, conversationId);
+                    if (path) {
+                        const { error: storageError } = await supabase.storage.from("chat-images").remove([path]);
+                        if (storageError) console.warn("Deleted message row, but could not remove its image object.", storageError);
                     }
                 } catch (storageError) {
                     console.warn("Deleted message row, but image cleanup failed.", storageError);
