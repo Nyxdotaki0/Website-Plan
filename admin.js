@@ -1785,5 +1785,36 @@ async function loadAegis() {
         for (const bucket of data.buckets || []) { const li=document.createElement("li"); li.textContent=bucket.name+" — "+(bucket.public?"Public: direct URL exposure":"Private: verify access policies"); buckets.append(li); }
         status.textContent=data.last_event?"Latest recorded event hour: "+new Date(data.last_event).toLocaleString():"No Worker events recorded yet. Deployment and telemetry status are unverified.";
     } catch (error) { status.textContent="Aegis data unavailable. Verify the monitoring migration and your MFA session."; console.warn("Aegis overview unavailable",error?.code); }
-    finally { refresh.disabled=false; }
+    finally {
+        await loadAegisContentDefense();
+        refresh.disabled=false;
+    }
+}
+
+async function loadAegisContentDefense() {
+    const status=document.getElementById("aegis-content-status");
+    const metrics=document.getElementById("aegis-content-metrics");
+    if (!status || !metrics || currentRole !== "void_architect") return;
+    metrics.replaceChildren();
+    status.textContent="Checking Content Defense policies…";
+    try {
+        const {data,error}=await supabase.rpc("aegis11_content_overview");
+        if(error || !data) throw error || new Error("No response");
+        const values=[
+            [data.enumeration_policy && data.storage_rls ? "Installed" : "Not verified", "Storage listing guard"],
+            [`${Number(data.chat_guard_count || 0)}/5`, "Chat RLS guards installed"],
+            [data.chat_public === false ? "Private" : data.chat_public === true ? "Public" : "Unknown", "Chat bucket visibility"],
+            [data.chat_signing_restricted ? "Restricted" : "Not verified", "New chat signed links"],
+            [Number(data.public_buckets || 0).toLocaleString(), "Public buckets remaining"],
+            [Number(data.chat_objects || 0).toLocaleString(), "Stored chat attachments"]
+        ];
+        for(const [value,label] of values){
+            const tile=document.createElement("div"), number=document.createElement("strong"), caption=document.createElement("span");
+            number.textContent=value; caption.textContent=label; tile.append(number,caption); metrics.append(tile);
+        }
+        status.textContent=data.chat_public===true ? "Staged: old public chat URLs remain accessible until the private-bucket cutover." : data.chat_public===false ? "Chat bucket is private. Verify participant access and denied outsider access with live tests." : "Chat bucket state unknown. Investigate before cutover.";
+    } catch(error) {
+        status.textContent="Content Defense status unavailable. Check the 1.1 migration and Void Architect MFA session.";
+        console.warn("Aegis content overview unavailable",error?.code);
+    }
 }
