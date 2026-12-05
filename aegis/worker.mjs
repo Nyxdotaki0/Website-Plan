@@ -1,4 +1,4 @@
-import {MEDIA_ROOT, handleMedia, mediaResponse, stripMediaCookie} from './media.mjs';
+import {MEDIA_ROOT, handleMedia, mediaResponse, stripMediaCookie, logMedia} from './media.mjs';
 // Deploy as a Cloudflare Worker route, never as a standalone public origin.
 export const AI_AGENTS = /(?:^|[^a-z0-9])(?:gptbot|oai-searchbot|chatgpt-user|claudebot|claude-searchbot|claude-user|anthropic-ai|claude-web|ccbot|bytespider|perplexitybot|perplexity-user|google-cloudvertexbot|googleother|applebot-extended|meta-externalagent|meta-externalfetcher|amazonbot|cohere-ai|diffbot|imagesiftbot|omgili|petalbot|timpibot)(?:$|[^a-z0-9])/i;
 export function classify(request) {
@@ -52,7 +52,7 @@ export async function handle(request, env, ctx, origin = fetch) {
   const limiter = kind === 'page' ? env.AEGIS_PAGES : kind === 'media' ? env.AEGIS_MEDIA : null;
   // CF-Connecting-IP comes from Cloudflare on an actual zone route.
   const ip = request.headers.get('cf-connecting-ip');
-  if (isGateway && !ip) return mediaResponse(503);
+  if (isGateway && !ip) { logMedia("missing_visitor_ip"); return mediaResponse(503); }
   if (kind === 'page' || kind === 'media') {
     const diagnostic = new URL(request.url).hostname === 'aegis-preview.nullverse.dev';
     const log = (result) => {
@@ -85,7 +85,7 @@ export async function handle(request, env, ctx, origin = fetch) {
       } else if (!result) {
         log('missing_binding');
       }
-      if (isGateway && !result) return mediaResponse(503);
+      if (isGateway && !result) { logMedia("counter_unavailable"); return mediaResponse(503); }
       if (result && result.success !== true) {
         ctx.waitUntil(record(env,kind+'_rate'));
         return denied(429);

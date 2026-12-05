@@ -22,6 +22,7 @@ export async function openSession(value,secret,host,now=Date.now()){
  try{if(value.length>4000||!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value))return null;const [i,c]=value.split('.');const iv=unb64(i);if(iv.length!==12)return null;const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:encoder.encode(host)},await cookieKey(secret),unb64(c));const d=JSON.parse(decoder.decode(plain));return typeof d.token==='string'&&JWT.test(d.token)&&d.token.length<=2500&&typeof d.exp==='number'&&d.exp>now?d.token:null;}catch{return null;}
 }
 async function cookieToken(request,env){const values=(request.headers.get('cookie')||'').split(';').map(v=>v.trim()).filter(v=>v.startsWith(SESSION_COOKIE+'='));if(!values.length)return '';if(values.length!==1)return null;return openSession(values[0].slice(SESSION_COOKIE.length+1),env.AEGIS_ARTWORK_SECRET,new URL(request.url).host);}
+export function logMedia(stage, status) { console.log(JSON.stringify({system:"aegis",diagnostic:"artwork_gateway",stage,...(Number.isInteger(status)?{status}:{})})); }
 export async function handleMedia(request,env,upstream=fetch){
  const url=new URL(request.url), path=url.pathname;
  if(!mediaEnabled(request,env))return mediaResponse(404);
@@ -41,8 +42,9 @@ export async function handleMedia(request,env,upstream=fetch){
  if(token===null)return mediaResponse(401);
  try{
   const response=await upstream(PROJECT,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:path.slice(MEDIA_ROOT.length),head:request.method==='HEAD'})});
+  logMedia("upstream_response",response.status);
   if(!response.ok){const status=[401,403,404,429].includes(response.status)?response.status:503;return mediaResponse(status,null,status===429?{'retry-after':'60'}:{});}
-  const type=response.headers.get('content-type');if(!['image/webp','image/png','image/jpeg'].includes(type))return mediaResponse(503);
+  const type=response.headers.get('content-type');if(!['image/webp','image/png','image/jpeg'].includes(type)){logMedia('unexpected_content_type');return mediaResponse(503);}
   return mediaResponse(200,request.method==='HEAD'?null:response.body,{'content-type':type,'content-disposition':'inline'});
- }catch{return mediaResponse(503);}
+ }catch(error){logMedia(error?.name==='TimeoutError'||error?.name==='AbortError'?'upstream_timeout':'upstream_fetch_or_response_error');return mediaResponse(503);}
 }
