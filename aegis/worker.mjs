@@ -1,9 +1,11 @@
+import {MEDIA_ROOT, handleMedia, mediaResponse, stripMediaCookie} from './media.mjs';
 // Deploy as a Cloudflare Worker route, never as a standalone public origin.
 export const AI_AGENTS = /(?:^|[^a-z0-9])(?:gptbot|oai-searchbot|chatgpt-user|claudebot|claude-searchbot|claude-user|anthropic-ai|claude-web|ccbot|bytespider|perplexitybot|perplexity-user|google-cloudvertexbot|googleother|applebot-extended|meta-externalagent|meta-externalfetcher|amazonbot|cohere-ai|diffbot|imagesiftbot|omgili|petalbot|timpibot)(?:$|[^a-z0-9])/i;
 export function classify(request) {
   const path = new URL(request.url).pathname.toLowerCase();
   if (path === '/robots.txt') return 'robots';
   if (AI_AGENTS.test(request.headers.get('user-agent') || '')) return 'ai_agent';
+  if (path.startsWith(MEDIA_ROOT)) return 'media';
   if (!['GET','HEAD'].includes(request.method)) return 'pass';
   if (/\.(?:avif|webp|png|jpe?g|gif|svg|ico|bmp|tiff?)$/.test(path)) return 'media';
   if (path === '/' || /\.html?$/.test(path) || !/\.[^/]+$/.test(path)) return 'page';
@@ -45,10 +47,12 @@ export async function statefulLimit(request, env, kind, ip) {
 }
 export async function handle(request, env, ctx, origin = fetch) {
   const kind = classify(request);
+  const isGateway = new URL(request.url).pathname.toLowerCase().startsWith(MEDIA_ROOT);
   if (kind === 'ai_agent') { ctx.waitUntil(record(env,kind)); return denied(403); }
   const limiter = kind === 'page' ? env.AEGIS_PAGES : kind === 'media' ? env.AEGIS_MEDIA : null;
   // CF-Connecting-IP comes from Cloudflare on an actual zone route.
   const ip = request.headers.get('cf-connecting-ip');
+  if (isGateway && !ip) return mediaResponse(503);
   if (kind === 'page' || kind === 'media') {
     const diagnostic = new URL(request.url).hostname === 'aegis-preview.nullverse.dev';
     const log = (result) => {
@@ -81,15 +85,18 @@ export async function handle(request, env, ctx, origin = fetch) {
       } else if (!result) {
         log('missing_binding');
       }
+      if (isGateway && !result) return mediaResponse(503);
       if (result && result.success !== true) {
         ctx.waitUntil(record(env,kind+'_rate'));
         return denied(429);
       }
     }
   }
+  if (isGateway) return handleMedia(request,env);
   // Optional origin authentication: overwrite any client-supplied value.
   const headers = new Headers(request.headers);
   headers.delete("x-nullverse-aegis-origin");
+  stripMediaCookie(headers);
   if (env.AEGIS_ORIGIN_SECRET) headers.set("x-nullverse-aegis-origin", env.AEGIS_ORIGIN_SECRET);
   return origin(new Request(request, {headers, redirect:"manual"}));
 }

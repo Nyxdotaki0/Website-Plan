@@ -1787,6 +1787,7 @@ async function loadAegis() {
     } catch (error) { status.textContent="Aegis data unavailable. Verify the monitoring migration and your MFA session."; console.warn("Aegis overview unavailable",error?.code); }
     finally {
         await loadAegisContentDefense();
+        await loadAegisArtworkPilot();
         refresh.disabled=false;
     }
 }
@@ -1817,4 +1818,17 @@ async function loadAegisContentDefense() {
         status.textContent="Content Defense status unavailable. Check the 1.1 migration and Void Architect MFA session.";
         console.warn("Aegis content overview unavailable",error?.code);
     }
+}
+
+async function loadAegisArtworkPilot(){
+ const status=document.getElementById("aegis-artwork-status"), metrics=document.getElementById("aegis-artwork-metrics");
+ if(!status||!metrics||currentRole!=="void_architect")return;
+ metrics.replaceChildren();status.textContent="Checking pilot…";
+ try{
+ const {data,error}=await supabase.rpc("aegis_artwork_pilot_overview");if(error||!data)throw error||Error("Unavailable");
+ for(const [value,label] of [[data.bucket_private===true?"Private":"Not verified","Pilot storage"],[data.read_guard?"Installed":"Missing","Direct read guard"],[data.objects,"Pilot files"],[data.references,"Referenced items"],[data.account_only,"Account-only items"],[data.public_buckets,"Public buckets remaining"]]){
+ const tile=document.createElement("div"),number=document.createElement("strong"),caption=document.createElement("span");number.textContent=String(value??"Unknown");caption.textContent=label;tile.append(number,caption);metrics.append(tile);
+ }
+ status.textContent="Configuration inventory only; verify gateway access and direct-download denial with live tests. No existing artwork is migrated.";
+ }catch{status.textContent="Pilot migration not installed or status unavailable.";}
 }

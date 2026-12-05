@@ -4877,6 +4877,13 @@
                         <p class="mini-note">Locked showcases keep the gallery card visible, but visitors see a creator-locked notice instead of entering the showcase.</p>
                     </div>
                     <div class="wide"><label>Content Warnings</label><div id="item-warning-grid" class="warning-grid"></div></div>
+                    <div class="wide" id="aegis-artwork-options" hidden>
+                        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aegis-artwork-optin" style="width:auto">Use Aegis protected storage (pilot)</label>
+                        <p class="mini-note">For new, root-level All Ages items with no content warnings, censoring or showcase lock. Aegis restricts bulk collection, but viewers can still copy what they see. Existing files are not migrated.</p>
+                        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aegis-artwork-account-only" style="width:auto">Require an account to retrieve this protected image</label>
+                        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aegis-artwork-preserve" style="width:auto">Keep my externally prepared display image bytes unchanged</label>
+                        <p class="mini-note">Optional for artist-prepared copies, including <a href="https://glaze.cs.uchicago.edu/" target="_blank" rel="noopener noreferrer">Glaze</a> output. No cloaking is applied or verified by Nullverse. This serves the chosen file unchanged, including any embedded metadata; keep your original offline. PNG, JPEG or WebP, max 12 MB.</p>
+                    </div>
                 </div>
                 <div class="modal-actions">
                     <button id="delete-item-button" class="button danger" type="button" onclick="deleteGalleryItem()" style="display:none;">Delete Item</button>
@@ -5002,7 +5009,8 @@
             new Promise(resolve => setTimeout(() => resolve({ denied: false, timedOut: true }), 7000))
         ]);
         if (__nvCreatorPrivacyState?.denied) await new Promise(() => { });
-        import { supabase } from "./supabaseClient.js";
+        import { supabase, artworkPilot } from "./supabaseClient.js";
+        import { isProtectedArtworkReference, eligiblePilotItem, uploadProtectedArtwork } from "./aegis-artwork-client.js?v=20261205b";
         import { getNullverseAccessContext, exitArchitectGuestPreview, showAdultGuestGate } from "./nullverse-guest.js?v=20260907-phaseb1";
         import { optimizeImage } from "./imageUtils.js";
         import { createNotification } from "./notifications.js";
@@ -6223,6 +6231,7 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
             if (isOwner) return { showCard: true, preview: "none", needsGate: false, reason: "owner", message: "" };
             if (viewerCanSeeModeratedGalleryItem(record)) return { showCard: true, preview: "none", needsGate: false, reason: "staff", message: "" };
 
+            if (isGuestViewer && isProtectedArtworkReference(record.image_url) && record.aegis_account_only) return { showCard: false, preview: "none", needsGate: false, reason: "account_only", message: "Sign in to view this image." };
             const visibility = String(record.visibility || "public").toLowerCase();
             const status = String(record.moderation_status || "approved").toLowerCase();
             if (visibility !== "public" || ["hidden", "removed", "rejected", "suspended", "banned"].includes(status)) {
@@ -6475,6 +6484,13 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
                         : "New uploads open the image placement studio automatically.";
                 }
             }
+            const alreadyProtected = isProtectedArtworkReference(item?.image_url);
+            $("aegis-artwork-options").hidden = !(artworkPilot.uploads && !item) && !alreadyProtected;
+            $("aegis-artwork-optin").checked = alreadyProtected;
+            $("aegis-artwork-optin").disabled = !!item;
+            $("aegis-artwork-account-only").checked = !!item?.aegis_account_only;
+            $("aegis-artwork-preserve").checked = false;
+            $("aegis-artwork-preserve").disabled = !!item && !artworkPilot.uploads;
             setItemPreview(item?.image_url || "", pendingPlacement);
             $("delete-item-button").style.display = item ? "inline-flex" : "none";
             $("item-modal-message").textContent = "";
@@ -6697,9 +6713,12 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
                 message.textContent = "Saving gallery item...";
                 message.className = "status-message";
                 let imageUrl = item?.image_url || "";
+                const protectedItem = isProtectedArtworkReference(imageUrl) || (!item && artworkPilot.uploads && $("aegis-artwork-optin").checked);
+                if (protectedItem && !eligiblePilotItem({folderId:$("item-folder-id").value,ageRating:$("item-age-rating").value,censorMode:$("item-censor-mode").value,warnings:readWarningChecks("item-warning-grid"),locked:$("item-showcase-access").value==="locked"})) throw Error("Protected artwork pilot requires a root-level All Ages item without warnings, censoring or showcase lock.");
+                if (protectedItem && itemFile && !artworkPilot.uploads) throw Error("Protected uploads are disabled on this host; keep the existing image.");
                 if (itemFile) {
                     message.textContent = item ? "Uploading replacement image..." : "Uploading gallery image...";
-                    imageUrl = await uploadImageFile(itemFile, "item");
+                    imageUrl = protectedItem ? await uploadProtectedArtwork(supabase,currentUser.id,itemFile,{preserve:$("aegis-artwork-preserve").checked,optimize:optimizeImage}) : await uploadImageFile(itemFile, "item");
                     message.textContent = "Saving gallery item...";
                 }
                 const payload = {
@@ -6724,10 +6743,11 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
                     sort_order: item ? Number(item.sort_order || 0) : nextSortOrder(allItems.filter(i => sameId(i.folder_id, currentFolderId))),
                     updated_at: new Date().toISOString()
                 };
+                if (protectedItem) payload.aegis_account_only = $("aegis-artwork-account-only").checked;
                 let result;
                 if (item) result = await supabase.from("creator_proof_gallery").update(payload).eq("id", item.id).eq("owner_id", currentUser.id).select().single();
                 else result = await supabase.from("creator_proof_gallery").insert(payload).select().single();
-                if (result.error && shouldRetryWithoutShowcaseLock(result.error)) {
+                if (result.error && !protectedItem && shouldRetryWithoutShowcaseLock(result.error)) {
                     const fallbackPayload = { ...payload };
                     delete fallbackPayload.showcase_locked;
                     if (item) result = await supabase.from("creator_proof_gallery").update(fallbackPayload).eq("id", item.id).eq("owner_id", currentUser.id).select().single();

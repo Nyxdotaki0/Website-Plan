@@ -1,3 +1,4 @@
+import { initializeArtworkBridge } from "./aegis-artwork-client.js?v=20261205b";
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/+esm';
 
 const supabaseUrl = "https://baaygzddafopihtxyyjq.supabase.co";
@@ -13,3 +14,6 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
         detectSessionInUrl: true
     }
 });
+
+// The bridge is a no-op on local sites and on hosts where the pilot is disabled.
+export const artworkPilot = await initializeArtworkBridge(supabase);
