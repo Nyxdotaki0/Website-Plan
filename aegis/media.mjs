@@ -41,7 +41,7 @@ export async function handleMedia(request,env,upstream=fetch){
  const token=await cookieToken(request,env);
  if(token===null)return mediaResponse(401);
  try{
-  const response=await upstream(PROJECT,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:path.slice(MEDIA_ROOT.length),head:request.method==='HEAD'})});
+  const response=await upstream(PROJECT,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:path.slice(MEDIA_ROOT.length),head:request.method==='HEAD'})});
   logMedia("upstream_response",response.status);
   if(!response.ok){const status=[401,403,404,429].includes(response.status)?response.status:503;return mediaResponse(status,null,status===429?{'retry-after':'60'}:{});}
   const type=response.headers.get('content-type');if(!['image/webp','image/png','image/jpeg'].includes(type)){logMedia('unexpected_content_type');return mediaResponse(503);}
