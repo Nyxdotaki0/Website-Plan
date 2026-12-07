@@ -20,8 +20,9 @@ Deno.serve(async(req)=>{
  let payload;try{payload=await smallJson(req);}catch{return reply(400);}
  const path=payload?.path;if(typeof path!=='string'||(!PATH.test(path)&&!PROFILE_PATH.test(path))||typeof payload?.head!=='boolean')return reply(400);
  if(payload.review!==undefined&&typeof payload.review!=='boolean')return reply(400);
- const review=payload.review===true;const profile=PROFILE_PATH.test(path);
- if(profile&&review)return reply(404);
+ if(payload.profileTest!==undefined&&typeof payload.profileTest!=='boolean')return reply(400);
+ const review=payload.review===true;const profile=PROFILE_PATH.test(path);const profileTest=payload.profileTest===true;
+ if((profile&&review)||(profileTest&&(!profile||review)))return reply(404);
  let stage='service_client';
  try{
   const service=serviceClient();const token=req.headers.get('x-aegis-viewer-token')||'';let viewer=null;let staffReview=false;
@@ -29,9 +30,9 @@ Deno.serve(async(req)=>{
    if(review){stage='staff_review';const staff=await client.rpc('aegis_artwork_review_access',{p_name:path});if(staff.error||staff.data!==true){diagnostic(stage,404,staff.error);return reply(404);}staffReview=true;}
    stage='account_rate_limit';if(!await consumeLimit(service,'aegis_artwork_account_v1',viewer,300,60)){diagnostic(stage,429);return reply(429);}
   }
-  if(review&&!staffReview)return reply(404);
+  if((review&&!staffReview)||(profileTest&&!viewer))return reply(404);
   if(!review){stage='authorization_rpc';
-  const {data:allowed,error}=await service.rpc(profile?'aegis_profile_media_access':'aegis_artwork_pilot_access',{p_name:path,p_viewer:viewer});
+  const {data:allowed,error}=await service.rpc(profileTest?'aegis_profile_preview_access':profile?'aegis_profile_media_access':'aegis_artwork_pilot_access',{p_name:path,p_viewer:viewer});
   if(error){diagnostic(stage,503,error);return reply(503);}if(allowed!==true){diagnostic('authorization_denied',404);return reply(404);}}
   stage='storage_download';
   const {data:file,error:downloadError}=await service.storage.from('aegis-artwork-private').download(path);
