@@ -33,8 +33,20 @@ const objectPath=(bucket,path)=>'/storage/v1/object/'+bucket+'/'+path.split('/')
 export function createApi(key,fetcher=fetch){
  if(typeof key!=='string'||key.length<32)throw Error('Set local SUPABASE_SERVICE_ROLE_KEY first.');
  async function call(path,options={}){
-  const response=await fetcher(PROJECT+path,{...options,redirect:'error',signal:AbortSignal.timeout(45000),headers:{apikey:key,Authorization:'Bearer '+key,...options.headers}});
-  if(!response.ok)throw Error('Supabase operation failed (HTTP '+response.status+').');
+  const response=await fetcher(PROJECT+path,{...options,redirect:'error',signal:AbortSignal.timeout(45000),headers:{apikey:key,...(key.startsWith('sb_secret_')?{}:{Authorization:'Bearer '+key}),...options.headers}});
+  if(!response.ok){
+   // Do not print raw response bodies, credentials, object names or user IDs.
+   const operation=path.startsWith('/rest/')?(options.method==='PATCH'?'gallery reference update':'gallery row lookup'):
+    options.method==='POST'?'private copy upload':path.startsWith('/storage/v1/object/authenticated/'+PRIVATE+'/')?'private copy lookup':'original artwork download';
+   let body={};try{body=await response.json();}catch{}
+   const info=[body?.code,body?.error,body?.message].filter(v=>typeof v==='string').join(' ');
+   const categories=[['Object not found',/NoSuchKey|object not found|object does not exist|no such key/i],['Bucket not found',/NoSuchBucket|bucket not found/i],['Already exists',/KeyAlreadyExists|ResourceAlreadyExists|already exists|duplicate/i],['File type rejected',/InvalidMimeType|mime type|content.type|file type/i],['Size limit',/EntityTooLarge|too large|size limit|maximum.*size/i],['Access denied',/AccessDenied|Unauthorized|Forbidden|permission|row.level security|invalid.*jwt|invalid.*token/i],['Invalid object path',/InvalidKey|invalid.*(?:key|path|name)/i],['Invalid request',/InvalidRequest|bad request|invalid request/i]];
+   const category=categories.find(([,pattern])=>pattern.test(info))?.[0]||'Unclassified error';
+   const code=[body?.code,body?.error].find(v=>typeof v==='string'&&/^[A-Za-z][A-Za-z_0-9 ]{0,39}$/.test(v));
+   const err=Error(`${operation} failed (HTTP ${response.status}): ${category}${code?' ['+code+']':''}.`);
+   err.missingObject=category==='Object not found'&&[400,404].includes(response.status);
+   throw err;
+  }
   return response;
  }
  const rows=async(params)=>await (await call('/rest/v1/creator_proof_gallery?'+new URLSearchParams({select:fields,...params}))).json();
@@ -54,7 +66,7 @@ export function createApi(key,fetcher=fetch){
 // The only writes here are immutable private object uploads. No row update/delete.
 export async function copyVerified(api,c,bytes,type){
  const digest=hash(bytes);let existing;
- try{existing=await api.readObject(PRIVATE,c.target);}catch(e){if(!/HTTP (400|404)\)/.test(e.message))throw e;}
+ try{existing=await api.readObject(PRIVATE,c.target);}catch(e){if(e.missingObject!==true)throw e;}
  if(!existing){await api.writeObject(c.target,bytes,type);existing=await api.readObject(PRIVATE,c.target);}
  if(hash(existing)!==digest)throw Error('Copy checksum mismatch. Original remains untouched.');
  return digest;
