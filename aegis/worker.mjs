@@ -1,4 +1,4 @@
-import {MEDIA_ROOT, handleMedia, mediaResponse, stripMediaCookie, logMedia} from './media.mjs';
+import {MEDIA_ROOT, handleMedia, mediaResponse, stripMediaCookie, logMedia, artworkAssetPath, mediaEnabled} from './media.mjs';
 // Deploy as a Cloudflare Worker route, never as a standalone public origin.
 export const AI_AGENTS = /(?:^|[^a-z0-9])(?:gptbot|oai-searchbot|chatgpt-user|claudebot|claude-searchbot|claude-user|anthropic-ai|claude-web|ccbot|bytespider|perplexitybot|perplexity-user|google-cloudvertexbot|googleother|applebot-extended|meta-externalagent|meta-externalfetcher|amazonbot|cohere-ai|diffbot|imagesiftbot|omgili|petalbot|timpibot)(?:$|[^a-z0-9])/i;
 export function classify(request) {
@@ -44,6 +44,30 @@ export async function statefulLimit(request, env, kind, ip) {
   const result = await response.json();
   if (typeof result.success !== 'boolean') throw new Error('Invalid counter result');
   return result;
+}
+// Distinct image requests are a separate, bounded five-minute signal. Repeated
+// GET/HEAD of the same image and staff review of that image share one key.
+export function countDistinctWindow(previous, now, asset, limit=120, window=300000) {
+  const active=Object.fromEntries(Object.entries(previous).filter(([,t])=>Number.isFinite(t)&&t>now-window));
+  if (!Object.hasOwn(active,asset)&&Object.keys(active).length>=limit) return {success:false,active};
+  active[asset]=now;
+  return {success:true,active};
+}
+export async function distinctArtworkDecision(request,env,ip){
+ const url=new URL(request.url), asset=artworkAssetPath(url.pathname);
+ const mode=env.AEGIS_ARTWORK_DISTINCT_MODE;
+ if(!asset||url.search||!['GET','HEAD'].includes(request.method)||!mediaEnabled(request,env)||!['observe','enforce'].includes(mode)||!(env.AEGIS_ARTWORK_DISTINCT_HOSTS||'').split(',').map(s=>s.trim()).includes(url.hostname))return true;
+ try {
+   if(!env.AEGIS_COUNTER||!env.AEGIS_EVENT_SECRET||!ip)throw Error('Counter unavailable');
+   const name=await counterName(url.hostname,'artwork-distinct',ip,env.AEGIS_EVENT_SECRET);
+   const digest=await counterName(url.hostname,'artwork-asset',asset,env.AEGIS_EVENT_SECRET);
+   const stub=env.AEGIS_COUNTER.get(env.AEGIS_COUNTER.idFromName(name));
+   const response=await stub.fetch('https://aegis-counter.internal/unique',{method:'POST',body:digest});
+   if(!response.ok)throw Error('Counter unavailable');
+   const result=await response.json();if(typeof result.success!=='boolean')throw Error('Invalid counter result');
+   if(!result.success)logMedia(mode==='enforce'?'distinct_media_blocked':'distinct_media_observed',429);
+   return result.success||mode==='observe';
+ }catch{logMedia('distinct_media_counter_unavailable');return mode==='observe';}
 }
 export async function handle(request, env, ctx, origin = fetch) {
   const kind = classify(request);
@@ -92,7 +116,10 @@ export async function handle(request, env, ctx, origin = fetch) {
       }
     }
   }
-  if (isGateway) return handleMedia(request,env);
+  if (isGateway) {
+    if (!await distinctArtworkDecision(request,env,ip)) return mediaResponse(429,null,{"retry-after":"300"});
+    return handleMedia(request,env);
+  }
   // Optional origin authentication: overwrite any client-supplied value.
   const headers = new Headers(request.headers);
   headers.delete("x-nullverse-aegis-origin");

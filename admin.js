@@ -369,6 +369,7 @@ function renderReportCard(report) {
                     <textarea class="admin-case-note" data-report-note="${escapeAttr(report.id)}" placeholder="Document what you reviewed and why you are taking this action…">${escapeHtml(report.resolution || "")}</textarea>
                     <div class="admin-case-actions">
                         ${target.link ? `<a class="admin-button" href="${escapeAttr(target.link)}">Open Target</a>` : ""}
+                        ${target.reviewImage ? `<a class="admin-button" href="${escapeAttr(target.reviewImage)}" target="_blank" rel="noopener noreferrer">Review Protected Image (MFA)</a>` : ""}
                         ${evidenceToken ? `<button class="admin-button" type="button" data-report-action="evidence" data-report-id="${escapeAttr(report.id)}">View Evidence</button>` : ""}
                         ${status !== "under_review" && !["resolved", "dismissed", "archived"].includes(status) ? `<button class="admin-button" type="button" data-report-action="claim" data-report-id="${escapeAttr(report.id)}">Mark Under Review</button>` : ""}
                         ${moderationAction}
@@ -443,6 +444,7 @@ function resolveReportTarget(report) {
             kind: "gallery",
             title: gallery?.title || "Reported Gallery Item",
             link: gallery?.id ? `creator-gallery-item.html?id=${encodeURIComponent(gallery.id)}` : null,
+            reviewImage: typeof gallery?.image_url === "string" && /^\/aegis-media\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(webp|png|jpg)$/.test(gallery.image_url) ? gallery.image_url.replace("/aegis-media/", "/aegis-media/review/") : null,
             status: galleryStatus,
             snapshot: gallery?.description || "",
             action: gallery ? "hide-gallery" : null,
@@ -1229,6 +1231,7 @@ function renderAppealCard(appeal, context) {
             <textarea class="admin-appeal-note" data-appeal-note="${escapeAttr(appeal.id)}" placeholder="Document the appeal decision and why…">${escapeHtml(appeal.resolution_note || "")}</textarea>
             <div class="admin-case-actions">
                 ${target.link ? `<a class="admin-button" href="${escapeAttr(target.link)}">Open Target</a>` : ""}
+                        ${target.reviewImage ? `<a class="admin-button" href="${escapeAttr(target.reviewImage)}" target="_blank" rel="noopener noreferrer">Review Protected Image (MFA)</a>` : ""}
                 ${status === "open" ? `<button class="admin-button" type="button" data-appeal-action="review" data-appeal-id="${escapeAttr(appeal.id)}">Mark Under Review</button>` : ""}
                 ${!["resolved", "rejected"].includes(status) && canRestoreTarget ? `<button class="admin-button good" type="button" data-appeal-action="approve" data-appeal-id="${escapeAttr(appeal.id)}">Restore & Approve</button>` : ""}
                 ${!["resolved", "rejected"].includes(status) ? `<button class="admin-button danger" type="button" data-appeal-action="reject" data-appeal-id="${escapeAttr(appeal.id)}">Reject Appeal</button>` : ""}
@@ -1829,6 +1832,6 @@ async function loadAegisArtworkPilot(){
  for(const [value,label] of [[data.bucket_private===true?"Private":"Not verified","Pilot storage"],[data.read_guard?"Installed":"Missing","Direct read guard"],[data.objects,"Pilot files"],[data.references,"Referenced items"],[data.account_only,"Account-only items"],[data.public_buckets,"Public buckets remaining"]]){
  const tile=document.createElement("div"),number=document.createElement("strong"),caption=document.createElement("span");number.textContent=String(value??"Unknown");caption.textContent=label;tile.append(number,caption);metrics.append(tile);
  }
- status.textContent="Configuration inventory only; verify gateway access and direct-download denial with live tests. No existing artwork is migrated.";
+ status.textContent="Configuration inventory only; verify gateway access and direct-download denial with live tests. Legacy files require a separately verified migration and public URL retirement.";
  }catch{status.textContent="Pilot migration not installed or status unavailable.";}
 }

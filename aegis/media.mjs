@@ -2,7 +2,8 @@
 export const MEDIA_ROOT='/aegis-media/';
 export const SESSION_COOKIE='__Host-nv-aegis-media';
 const ID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const ASSET=new RegExp(`^/aegis-media/(${ID})/(${ID})\\.(webp|png|jpg)$`);
+const ASSET=new RegExp(`^/aegis-media/(?:review/)?(${ID})/(${ID})\\.(webp|png|jpg)$`);
+export function artworkAssetPath(path){return ASSET.test(path)?path.replace(/^\/aegis-media\/review\//,MEDIA_ROOT):null;}
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const PROJECT='https://baaygzddafopihtxyyjq.supabase.co/functions/v1/aegis-artwork';
 export const mediaHeaders=()=>new Headers({'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow, noarchive, noai, noimageai','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin','content-security-policy':"default-src 'none'; sandbox",'referrer-policy':'no-referrer'});
@@ -38,10 +39,12 @@ export async function handleMedia(request,env,upstream=fetch){
  if(url.search||!ASSET.test(path))return mediaResponse(404);
  // No direct navigation/referrer is needed, but reject browser cross-site embedding.
  if(request.headers.get('sec-fetch-site')==='cross-site')return mediaResponse(403);
+ const review=path.startsWith(MEDIA_ROOT+'review/');
  const token=await cookieToken(request,env);
  if(token===null)return mediaResponse(401);
+ if(review&&!token)return mediaResponse(404);
  try{
-  const response=await upstream(PROJECT,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:path.slice(MEDIA_ROOT.length),head:request.method==='HEAD'})});
+  const response=await upstream(PROJECT,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:path.slice(MEDIA_ROOT.length+(review?7:0)),head:request.method==='HEAD',...(review?{review:true}:{})})});
   logMedia("upstream_response",response.status);
   if(!response.ok){const status=[401,403,404,429].includes(response.status)?response.status:503;return mediaResponse(status,null,status===429?{'retry-after':'60'}:{});}
   const type=response.headers.get('content-type');if(!['image/webp','image/png','image/jpeg'].includes(type)){logMedia('unexpected_content_type');return mediaResponse(503);}

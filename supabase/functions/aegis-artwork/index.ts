@@ -18,20 +18,24 @@ Deno.serve(async(req)=>{
  if(secret.length<32||supplied.length>256||!await equal(secret,supplied)){diagnostic('shared_secret_rejected',403);return reply(403);}
  let payload;try{payload=await smallJson(req);}catch{return reply(400);}
  const path=payload?.path;if(typeof path!=='string'||!PATH.test(path)||typeof payload?.head!=='boolean')return reply(400);
+ if(payload.review!==undefined&&typeof payload.review!=='boolean')return reply(400);
+ const review=payload.review===true;
  let stage='service_client';
  try{
-  const service=serviceClient();const token=req.headers.get('x-aegis-viewer-token')||'';let viewer=null;
+  const service=serviceClient();const token=req.headers.get('x-aegis-viewer-token')||'';let viewer=null;let staffReview=false;
   if(token){stage='viewer_auth';if(token.length>3500){diagnostic('viewer_token_length',404);return reply(404);}const client=authClient(token);const {data,error}=await client.auth.getUser(token);if(error||!data?.user?.id){diagnostic(stage,404,error);return reply(404);}stage='beta_role';const beta=await client.rpc('get_my_beta_role');if(beta.error||!beta.data){diagnostic(stage,404,beta.error);return reply(404);}viewer=data.user.id;
+   if(review){stage='staff_review';const staff=await client.rpc('aegis_artwork_review_access',{p_name:path});if(staff.error||staff.data!==true){diagnostic(stage,404,staff.error);return reply(404);}staffReview=true;}
    stage='account_rate_limit';if(!await consumeLimit(service,'aegis_artwork_account_v1',viewer,300,60)){diagnostic(stage,429);return reply(429);}
   }
-  stage='authorization_rpc';
+  if(review&&!staffReview)return reply(404);
+  if(!review){stage='authorization_rpc';
   const {data:allowed,error}=await service.rpc('aegis_artwork_pilot_access',{p_name:path,p_viewer:viewer});
-  if(error){diagnostic(stage,503,error);return reply(503);}if(allowed!==true){diagnostic('authorization_denied',404);return reply(404);}
+  if(error){diagnostic(stage,503,error);return reply(503);}if(allowed!==true){diagnostic('authorization_denied',404);return reply(404);}}
   stage='storage_download';
   const {data:file,error:downloadError}=await service.storage.from('aegis-artwork-private').download(path);
   if(downloadError||!file){diagnostic(stage,404,downloadError);return reply(404);}
   stage='image_validation';if(file.size>MAX||file.size<12){diagnostic('image_size',404);return reply(404);}
   const ext=path.split('.').pop()!;if(!validImage(new Uint8Array(await file.slice(0,12).arrayBuffer()),ext)){diagnostic('image_signature',404);return reply(404);}
-  stage='image_response';diagnostic(stage,200);return reply(200,payload.head?null:file,MIME[ext]);
+  stage='image_response';diagnostic(review?'staff_review_image':stage,200);return reply(200,payload.head?null:file,MIME[ext]);
  }catch(error){diagnostic(stage,503,error);return reply(503);}
 });
