@@ -13,7 +13,7 @@
 
     <link rel="stylesheet" href="theme.css?v=25">
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
-    <link rel="stylesheet" href="chat.css?v=20261204-aegis11">
+    <link rel="stylesheet" href="chat.css?v=20261207-chat-actions1">
     <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
     <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
@@ -140,6 +140,24 @@
         </section>
     </div>
 
+    <dialog id="edit-message-dialog" class="chat-modal chat-edit-dialog" aria-labelledby="edit-message-title">
+        <form id="edit-message-form">
+            <div class="chat-modal-head">
+                <div><h2 id="edit-message-title">Edit message</h2><p>The other person can see the previous version by selecting Edited.</p></div>
+                <button id="edit-message-close" class="chat-modal-close" type="button" aria-label="Close edit dialog">×</button>
+            </div>
+            <div class="chat-modal-body">
+                <label for="edit-message-input">Message</label>
+                <textarea id="edit-message-input" maxlength="10000" rows="4" spellcheck="true"></textarea>
+                <p id="edit-message-status" class="chat-edit-status" role="status" aria-live="polite"></p>
+                <div class="chat-modal-actions">
+                    <button id="edit-message-cancel" class="chat-modal-button" type="button">Cancel</button>
+                    <button id="edit-message-save" class="chat-modal-button chat-edit-save" type="submit">Save changes</button>
+                </div>
+            </div>
+        </form>
+    </dialog>
+
     <div id="image-lightbox" class="chat-lightbox" role="dialog" aria-modal="true" aria-label="Message image preview">
         <div class="chat-lightbox-inner">
             <button id="image-lightbox-close" class="chat-lightbox-close" type="button" aria-label="Close image preview">×</button>
@@ -174,6 +192,12 @@
         const permissionBanner = document.getElementById("permission-banner");
         const reportModal = document.getElementById("report-modal");
         const imageLightbox = document.getElementById("image-lightbox");
+        const editDialog = document.getElementById("edit-message-dialog");
+        const editInput = document.getElementById("edit-message-input");
+        const editStatus = document.getElementById("edit-message-status");
+        const editSave = document.getElementById("edit-message-save");
+        let pendingEdit = null;
+        let messageActionBusy = false;
         const jumpLatestButton = document.getElementById("chat-jump-latest");
         const visualViewport = window.visualViewport;
 
@@ -302,6 +326,15 @@
                 },
                 () => scheduleRealtimeRefresh()
             )
+            .on("postgres_changes", {
+                event: "UPDATE", schema: "public", table: "conversation_members",
+                filter: `conversation_id=eq.${conversationId}`
+            }, payload => {
+                if (payload.new?.user_id && payload.new.user_id !== currentUser.id) {
+                    otherMemberLastRead = payload.new.last_read_at || null;
+                    updateVisibleReadReceipt();
+                }
+            })
             .subscribe();
 
         window.addEventListener("beforeunload", () => {
@@ -405,6 +438,13 @@
             document.getElementById("image-lightbox-close").addEventListener("click", closeImageLightbox);
             sendButton.addEventListener("click", sendMessage);
             jumpLatestButton.addEventListener("click", () => scrollMessagesToBottom(true));
+            document.getElementById("edit-message-form").addEventListener("submit", saveMessageEdit);
+            document.getElementById("edit-message-close").addEventListener("click", closeMessageEdit);
+            document.getElementById("edit-message-cancel").addEventListener("click", closeMessageEdit);
+            editDialog.addEventListener("cancel", event => {
+                if (messageActionBusy) event.preventDefault();
+            });
+            editDialog.addEventListener("close", () => { pendingEdit = null; });
 
             messageInput.addEventListener("input", () => {
                 resizeComposerInput(messageInput);
@@ -436,6 +476,22 @@
             imageInput.addEventListener("change", handleSelectedImage);
             messagesScroll.addEventListener("scroll", updateJumpLatestButton, { passive: true });
 
+            // Keep the hover ghost visible even when this is the first bubble in the scroll area.
+            messagesContainer.addEventListener("pointerover", event => {
+                const button = event.target.closest("[data-chat-history-button]");
+                if (!button || event.pointerType === "touch") return;
+                const article = button.closest(".chat-message");
+                const history = article.querySelector(".chat-message-history");
+                if (!history || article.classList.contains("history-open")) return;
+                article.classList.remove("history-hover-compact");
+                if (history.getBoundingClientRect().top < messagesScroll.getBoundingClientRect().top + 4) {
+                    article.classList.add("history-hover-compact");
+                }
+            });
+            messagesContainer.addEventListener("pointerout", event => {
+                const button = event.target.closest("[data-chat-history-button]");
+                button?.closest(".chat-message")?.classList.remove("history-hover-compact");
+            });
             messagesContainer.addEventListener("click", event => {
                 const menuButton = event.target.closest("[data-message-menu-button]");
                 if (menuButton) {
@@ -452,7 +508,20 @@
                     closeAllMessageMenus();
 
                     if (action === "report") openMessageReport(messageId);
-                    if (action === "delete") deleteMessage(messageId);
+                    if (action === "edit") openMessageEdit(messageId);
+                    if (action === "delete") void deleteMessage(messageId);
+                    return;
+                }
+
+                const historyButton = event.target.closest("[data-chat-history-button]");
+                if (historyButton) {
+                    const article = historyButton.closest(".chat-message");
+                    const shouldOpen = !article.classList.contains("history-open");
+                    closeMessageHistories();
+                    if (shouldOpen) {
+                        article.classList.add("history-open");
+                        historyButton.setAttribute("aria-expanded", "true");
+                    }
                     return;
                 }
 
@@ -471,6 +540,7 @@
                 if (!event.target.closest(".chat-message-menu-wrap")) {
                     closeAllMessageMenus();
                 }
+                if (!event.target.closest("[data-chat-history-button], .chat-message-history")) closeMessageHistories();
             });
 
             reportModal.addEventListener("click", event => {
@@ -484,6 +554,7 @@
             document.addEventListener("keydown", event => {
                 if (event.key !== "Escape") return;
                 closeAllMessageMenus();
+                closeMessageHistories();
                 if (reportModal.classList.contains("open")) closeReportModal();
                 if (imageLightbox.classList.contains("open")) closeImageLightbox();
             });
@@ -584,7 +655,6 @@
                 .select("*")
                 .eq("conversation_id", conversationId)
                 .eq("moderation_status", "visible")
-                .is("deleted_at", null)
                 .order("created_at", { ascending: true });
 
             if (generation !== loadGeneration) return;
@@ -617,7 +687,7 @@
 
             const newestMyMessage = [...messages]
                 .reverse()
-                .find(message => message.sender_id === currentUser.id);
+                .find(message => message.sender_id === currentUser.id && !message.deleted_at);
 
             messagesContainer.innerHTML = renderMessageTimeline(messages, newestMyMessage?.id);
             observeChatAttachments();
@@ -653,56 +723,55 @@
 
         function renderMessage(message, newestMyMessageId) {
             const mine = message.sender_id === currentUser.id;
-            const body = message.body
-                ? `<div class="chat-message-body">${escapeHtml(message.body)}</div>`
-                : "";
-
-            const image = message.image_url
-                ? `
-                            <button class="chat-image-button chat-private-attachment" type="button" data-message-image-id="${escapeAttribute(message.id)}" aria-label="Open message image">View attachment</button>
-                        `
-                : "";
-
+            const deleted = Boolean(message.deleted_at);
+            const edited = !deleted && Boolean(message.nv_edited_at);
+            const id = escapeAttribute(message.id);
+            const body = !deleted && message.body
+                ? `<div class="chat-message-body">${escapeHtml(message.body)}</div>` : "";
+            const image = !deleted && message.image_url
+                ? `<button class="chat-image-button chat-private-attachment" type="button" data-message-image-id="${id}" aria-label="Open message image">View attachment</button>` : "";
             const sentTime = formatMessageTime(new Date(message.created_at));
-            let readReceipt = "";
-
-            if (mine && message.id === newestMyMessageId) {
-                const wasRead = otherMemberLastRead &&
-                    new Date(otherMemberLastRead) >= new Date(message.created_at);
-
-                readReceipt = `<div class="chat-read-receipt">${wasRead ? "Read" : "Sent"}</div>`;
-            }
-
+            const receipt = !deleted && mine && message.id === newestMyMessageId
+                ? `<span data-chat-read-receipt="${id}">${messageWasRead(message) ? "Read" : "Sent"}</span>` : "";
+            const editedLabel = edited
+                ? `<button class="chat-edited-label" type="button" data-chat-history-button aria-expanded="false" aria-controls="message-history-${id}" aria-label="Edited — view previous version">Edited</button>` : "";
+            const footer = receipt || editedLabel
+                ? `<div class="chat-read-receipt">${receipt}${receipt && editedLabel ? '<span aria-hidden="true">·</span>' : ''}${editedLabel}</div>` : "";
+            const history = edited
+                ? `<div class="chat-message-history" id="message-history-${id}"><span class="chat-history-caption">Previous version</span><div class="chat-history-body">${escapeHtml(message.nv_previous_body ?? "(No text caption)")}</div></div>` : "";
+            const actions = !deleted ? `
+                <div class="chat-message-menu-wrap">
+                    <button class="chat-menu-button" type="button" data-message-menu-button="${id}" aria-label="Message actions" aria-expanded="false">⋮</button>
+                    <div id="message-menu-${id}" class="chat-message-menu">
+                        ${mine && canSendMessages ? `<button type="button" data-message-action="edit" data-message-id="${id}">Edit</button>` : ""}
+                        ${mine ? `<button class="danger" type="button" data-message-action="delete" data-message-id="${id}">Delete</button>` : `<button type="button" data-message-action="report" data-message-id="${id}">Report</button>`}
+                    </div>
+                </div>` : "";
             return `
-                        <div class="chat-message-row ${mine ? "mine" : "other"}" data-message-row="${escapeAttribute(message.id)}">
-                            <article class="chat-message ${mine ? "mine" : "other"}">
-                                <div class="chat-message-menu-wrap">
-                                    <button
-                                        class="chat-menu-button"
-                                        type="button"
-                                        data-message-menu-button="${escapeAttribute(message.id)}"
-                                        aria-label="Message actions"
-                                        aria-expanded="false"
-                                    >⋮</button>
+                <div class="chat-message-row ${mine ? "mine" : "other"}" data-message-row="${id}">
+                    <article class="chat-message ${mine ? "mine" : "other"}${deleted ? " deleted" : ""}">
+                        ${actions}
+                        <div class="chat-message-meta">${mine ? "You" : escapeHtml(otherUser?.display_name || otherUser?.username || "User")}</div>
+                        ${deleted ? '<div class="chat-deleted-placeholder">This message has been deleted.</div>' : `${history}${body}${image}`}
+                        <div class="chat-message-time">${escapeHtml(sentTime)}</div>
+                        ${footer}
+                    </article>
+                </div>`;
+        }
 
-                                    <div id="message-menu-${escapeAttribute(message.id)}" class="chat-message-menu">
-                                        <button type="button" data-message-action="report" data-message-id="${escapeAttribute(message.id)}">Report</button>
-                                        ${mine ? `<button class="danger" type="button" data-message-action="delete" data-message-id="${escapeAttribute(message.id)}">Delete</button>` : ""}
-                                    </div>
-                                </div>
+        function messageWasRead(message) {
+            return Boolean(otherMemberLastRead && new Date(otherMemberLastRead) >= new Date(message.created_at));
+        }
 
-                                <div class="chat-message-meta">
-                                    ${mine ? "You" : escapeHtml(otherUser?.display_name || otherUser?.username || "User")}
-                                </div>
+        function updateVisibleReadReceipt() {
+            const receipt = messagesContainer.querySelector("[data-chat-read-receipt]");
+            const message = receipt && loadedMessages.get(receipt.dataset.chatReadReceipt);
+            if (message) receipt.textContent = messageWasRead(message) ? "Read" : "Sent";
+        }
 
-                                ${body}
-                                ${image}
-
-                                <div class="chat-message-time">${escapeHtml(sentTime)}</div>
-                                ${readReceipt}
-                            </article>
-                        </div>
-                    `;
+        function closeMessageHistories() {
+            messagesContainer.querySelectorAll(".history-open").forEach(article => article.classList.remove("history-open"));
+            messagesContainer.querySelectorAll("[data-chat-history-button]").forEach(button => button.setAttribute("aria-expanded", "false"));
         }
 
         function toggleMessageMenu(messageId) {
@@ -914,40 +983,81 @@
                 .eq("user_id", currentUser.id);
         }
 
-        async function deleteMessage(messageId) {
-            const confirmed = confirm("Delete this message permanently? This cannot be undone.");
-            if (!confirmed) return;
-
+        function openMessageEdit(messageId) {
             const message = loadedMessages.get(String(messageId));
-            const { error } = await supabase
-                .from("messages")
-                .delete()
-                .eq("id", messageId)
-                .eq("sender_id", currentUser.id);
+            if (messageActionBusy || !canSendMessages || !message || message.deleted_at || message.sender_id !== currentUser.id) return;
+            pendingEdit = { id: message.id, editedAt: message.nv_edited_at || null, hasImage: Boolean(message.image_url) };
+            editInput.value = message.body || "";
+            editInput.required = !pendingEdit.hasImage;
+            editStatus.textContent = "";
+            editDialog.showModal();
+            editInput.focus();
+        }
 
-            if (error) {
-                alert(error.message);
+        function closeMessageEdit() {
+            if (!messageActionBusy && editDialog.open) editDialog.close();
+        }
+
+        async function saveMessageEdit(event) {
+            event.preventDefault();
+            if (!pendingEdit || messageActionBusy) return;
+            const edit = pendingEdit;
+            const body = editInput.value.trim();
+            if ((!body && !edit.hasImage) || body.length > 10000) {
+                editStatus.textContent = "Enter a message of up to 10,000 characters.";
                 return;
             }
-
-            if (message?.image_url) {
-                try {
-                    const path = chatAttachmentPath(message.image_url, currentUser.id, conversationId);
-                    if (path) {
-                        const { error: storageError } = await supabase.storage.from("chat-images").remove([path]);
-                        if (storageError) console.warn("Deleted message row, but could not remove its image object.", storageError);
-                    }
-                } catch (storageError) {
-                    console.warn("Deleted message row, but image cleanup failed.", storageError);
-                }
+            messageActionBusy = true;
+            editSave.disabled = editInput.disabled = true;
+            editStatus.textContent = "Saving…";
+            try {
+                const { error } = await supabase.rpc("nv_edit_chat_message", {
+                    p_message_id: edit.id, p_conversation_id: conversationId,
+                    p_body: body, p_expected_edited_at: edit.editedAt
+                });
+                if (error) throw error;
+                editDialog.close();
+                await loadMessages();
+            } catch (error) {
+                editStatus.textContent = error?.message || "Could not edit the message.";
+            } finally {
+                messageActionBusy = false;
+                editSave.disabled = editInput.disabled = false;
             }
+        }
 
-            await loadMessages();
+        async function deleteMessage(messageId) {
+            const message = loadedMessages.get(String(messageId));
+            if (messageActionBusy || !message || message.deleted_at || message.sender_id !== currentUser.id) return;
+            if (!confirm("Delete this message for everyone? Its content and previous version will be removed, but a deleted-message placeholder will remain.")) return;
+            messageActionBusy = true;
+            try {
+                const { data, error } = await supabase.rpc("nv_delete_chat_message", {
+                    p_message_id: message.id, p_conversation_id: conversationId
+                });
+                if (error) throw error;
+                if (data?.deleted !== true) throw new Error("The message was not deleted. Please refresh and try again.");
+                await loadMessages();
+                // The RPC has already cleared the stored reference. Clean up only a canonical, unshared attachment.
+                const path = chatAttachmentPath(data.attachment_url, currentUser.id, conversationId);
+                if (path) {
+                    try {
+                        const { data: removed, error: storageError } = await supabase.storage.from("chat-images").remove([path]);
+                        if (storageError || !removed?.length) throw new Error("Attachment cleanup could not be verified");
+                    } catch {
+                        alert("Message deleted, but attachment storage cleanup could not be verified. Please contact support if needed.");
+                    }
+                }
+            } catch (error) {
+                alert(error?.message || "Could not delete the message.");
+            } finally {
+                messageActionBusy = false;
+            }
         }
 
         function openMessageReport(messageId) {
             const message = loadedMessages.get(String(messageId));
-            if (!message) return;
+            if (!message || message.deleted_at) return;
 
             pendingReport = {
                 messageId: message.id,

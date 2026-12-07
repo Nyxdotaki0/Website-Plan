@@ -147,9 +147,8 @@
 
             const { data: messages, error: messageError } = await supabase
                 .from("messages")
-                .select("*")
+                .select("id,conversation_id,sender_id,body,image_url,deleted_at,created_at")
                 .in("conversation_id", conversationIds)
-                .is("deleted_at", null)
                 .eq("moderation_status", "visible")
                 .order("created_at", { ascending: false });
 
@@ -177,7 +176,7 @@
                     memberMap.get(message.conversation_id);
 
                 const isUnread =
-                    message.sender_id !== currentUser.id &&
+                    !message.deleted_at && message.sender_id !== currentUser.id &&
                     (
                         !membership?.last_read_at ||
                         new Date(message.created_at) >
@@ -261,7 +260,7 @@
                 "https://placehold.co/200x200/1b1b28/ffffff?text=NV";
 
             const latestText =
-                item.latest?.image_url
+                item.latest?.deleted_at ? "This message has been deleted." : item.latest?.image_url
                     ? "Sent an image"
                     : item.latest?.body || "No messages yet.";
 
