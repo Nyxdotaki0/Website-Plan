@@ -792,6 +792,7 @@
     <script type="module">
         import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
         import { supabase } from "./supabaseClient.js?v=20260818";
+        import { uploadWorldImage } from "./aegis-world-client.js?v=20261207-world1";
         import { setupNotificationBadge } from "./notificationBadge.js";
         import { setupMessageBadge } from "./messageBadge.js";
         import { optimizeImage } from "./imageUtils.js";
@@ -959,23 +960,13 @@
                 const filePath =
                     `${currentUser.id}/world-covers/${Date.now()}-cover.webp`;
 
-                const { error: uploadError } = await supabase.storage
-                    .from("world-images")
-                    .upload(filePath, optimized, {
-                        upsert: true
-                    });
-
-                if (uploadError) {
+                try {
+                    coverImageUrl = await uploadWorldImage(supabase,currentUser.id,"world-images",filePath,optimized,{upsert:true});
+                } catch (error) {
                     resetCreateButton();
-                    message.textContent = uploadError.message;
+                    message.textContent = error.message || "Artwork upload failed.";
                     return;
                 }
-
-                const { data } = supabase.storage
-                    .from("world-images")
-                    .getPublicUrl(filePath);
-
-                coverImageUrl = data.publicUrl;
             }
 
             const { data: world, error } = await supabase
