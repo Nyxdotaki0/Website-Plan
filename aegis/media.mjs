@@ -6,7 +6,8 @@ const ASSET=new RegExp(`^/aegis-media/(?:review/)?(${ID})/(${ID})\\.(webp|png|jp
 const WORLD_ASSET=new RegExp(`^/aegis-media/world/(${ID})/(${ID})\\.(webp|png|jpg)$`);
 const PROFILE_ASSET=new RegExp(`^/aegis-media/profile/(${ID})/(${ID})\\.(webp|png|jpg)$`);
 const PROFILE_TEST_ASSET=new RegExp(`^/aegis-media/profile-test/(${ID})/(${ID})\\.(webp|png|jpg)$`);
-export function artworkAssetPath(path){return WORLD_ASSET.test(path)?path:PROFILE_TEST_ASSET.test(path)?path.replace('/profile-test/','/profile/'):PROFILE_ASSET.test(path)?path:ASSET.test(path)?path.replace(/^\/aegis-media\/review\//,MEDIA_ROOT):null;}
+const STUDIO_ASSET=new RegExp(`^/aegis-media/(profile-studio|gallery-studio)/(${ID})/(${ID})\\.(webp|png|jpg)$`);
+export function artworkAssetPath(path){return STUDIO_ASSET.test(path)?path:WORLD_ASSET.test(path)?path:PROFILE_TEST_ASSET.test(path)?path.replace('/profile-test/','/profile/'):PROFILE_ASSET.test(path)?path:ASSET.test(path)?path.replace(/^\/aegis-media\/review\//,MEDIA_ROOT):null;}
 export function profileMediaEnabled(request,env){return mediaEnabled(request,env)&&(env.AEGIS_PROFILE_HOSTS||'').split(',').map(x=>x.trim()).includes(new URL(request.url).hostname);}
 const profileTestEnabled=(request,env)=>profileMediaEnabled(request,env)&&new URL(request.url).hostname==='aegis-preview.nullverse.dev'&&env.AEGIS_PROFILE_TEST==='true';
 const profileUploadEnabled=(request,env)=>profileMediaEnabled(request,env)&&new URL(request.url).hostname==='nullverse.dev'&&env.AEGIS_PROFILE_LIVE_UPLOADS==='true';
@@ -14,6 +15,8 @@ const hosts=(v)=>(v||'').split(',').map(x=>x.trim());
 export const worldMediaEnabled=(request,env)=>mediaEnabled(request,env)&&hosts(env.AEGIS_WORLD_HOSTS).includes(new URL(request.url).hostname);
 // Never allow editors to write live shared references unless production delivery is configured.
 const worldUploadEnabled=(request,env)=>worldMediaEnabled(request,env)&&hosts(env.AEGIS_ARTWORK_HOSTS).includes('nullverse.dev')&&hosts(env.AEGIS_WORLD_HOSTS).includes('nullverse.dev')&&hosts(env.AEGIS_WORLD_UPLOAD_HOSTS).includes(new URL(request.url).hostname);
+export const studioMediaEnabled=(request,env)=>mediaEnabled(request,env)&&hosts(env.AEGIS_STUDIO_HOSTS).includes(new URL(request.url).hostname);
+const studioUploadEnabled=(request,env)=>studioMediaEnabled(request,env)&&hosts(env.AEGIS_ARTWORK_HOSTS).includes('nullverse.dev')&&hosts(env.AEGIS_STUDIO_HOSTS).includes('nullverse.dev')&&hosts(env.AEGIS_STUDIO_UPLOAD_HOSTS).includes(new URL(request.url).hostname);
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const PROJECT='https://baaygzddafopihtxyyjq.supabase.co/functions/v1/aegis-artwork';
 export const mediaHeaders=()=>new Headers({'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow, noarchive, noai, noimageai','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin','content-security-policy':"default-src 'none'; sandbox",'referrer-policy':'no-referrer'});
@@ -40,6 +43,7 @@ export async function handleMedia(request,env,upstream=fetch){
  if(path===MEDIA_ROOT+'status'&&request.method==='GET')return mediaResponse(200,JSON.stringify({enabled:true,uploads:(env.AEGIS_ARTWORK_UPLOAD_HOSTS||'').split(',').map(x=>x.trim()).includes(url.hostname)}),{'content-type':'application/json'});
  if(path===MEDIA_ROOT+'profile-status'&&request.method==='GET')return mediaResponse(200,JSON.stringify({test:profileTestEnabled(request,env),uploads:profileUploadEnabled(request,env)}),{'content-type':'application/json'});
  if(path===MEDIA_ROOT+'world-status'&&request.method==='GET')return worldMediaEnabled(request,env)?mediaResponse(200,JSON.stringify({enabled:true,uploads:worldUploadEnabled(request,env)}),{'content-type':'application/json'}):mediaResponse(404);
+ if(path===MEDIA_ROOT+'studio-status'&&request.method==='GET')return studioMediaEnabled(request,env)?mediaResponse(200,JSON.stringify({enabled:true,uploads:studioUploadEnabled(request,env)}),{'content-type':'application/json'}):mediaResponse(404);
  if(path===MEDIA_ROOT+'session'){
   if(request.method!=='POST'||request.headers.get('origin')!==url.origin)return mediaResponse(403);
   const raw=request.headers.get('authorization')||'', token=raw.startsWith('Bearer ')?raw.slice(7):'';
@@ -48,9 +52,10 @@ export async function handleMedia(request,env,upstream=fetch){
   return mediaResponse(204,null,{'set-cookie':`${SESSION_COOKIE}=${sealed}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${token?300:0}`});
  }
  if(request.method!=='GET'&&request.method!=='HEAD')return mediaResponse(405);
+ const studio=STUDIO_ASSET.exec(path);
  const world=WORLD_ASSET.exec(path);
  const profileTest=PROFILE_TEST_ASSET.exec(path), profile=PROFILE_ASSET.exec(path)||profileTest;
- if(url.search||(!ASSET.test(path)&&!profile&&!world)||(world&&!worldMediaEnabled(request,env))||(profile&&!profileMediaEnabled(request,env))||(profileTest&&!profileTestEnabled(request,env)))return mediaResponse(404);
+ if(url.search||(!ASSET.test(path)&&!profile&&!world&&!studio)||(studio&&!studioMediaEnabled(request,env))||(world&&!worldMediaEnabled(request,env))||(profile&&!profileMediaEnabled(request,env))||(profileTest&&!profileTestEnabled(request,env)))return mediaResponse(404);
  // No direct navigation/referrer is needed, but reject browser cross-site embedding.
  if(request.headers.get('sec-fetch-site')==='cross-site')return mediaResponse(403);
  const review=path.startsWith(MEDIA_ROOT+'review/');
@@ -58,7 +63,7 @@ export async function handleMedia(request,env,upstream=fetch){
  if(token===null)return mediaResponse(401);
  if((review||profileTest)&&!token)return mediaResponse(404);
  try{
-  const response=await upstream(PROJECT,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:world?`${world[1]}/world/${world[2]}.${world[3]}`:profile?`${profile[1]}/profile/${profile[2]}.${profile[3]}`:path.slice(MEDIA_ROOT.length+(review?7:0)),head:request.method==='HEAD',...(review?{review:true}:{}),...(profileTest?{profileTest:true}:{})})});
+  const response=await upstream(PROJECT,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:studio?`${studio[2]}/${studio[1]}/${studio[3]}.${studio[4]}`:world?`${world[1]}/world/${world[2]}.${world[3]}`:profile?`${profile[1]}/profile/${profile[2]}.${profile[3]}`:path.slice(MEDIA_ROOT.length+(review?7:0)),head:request.method==='HEAD',...(review?{review:true}:{}),...(profileTest?{profileTest:true}:{})})});
   logMedia("upstream_response",response.status);
   if(!response.ok){const status=[401,403,404,429].includes(response.status)?response.status:503;return mediaResponse(status,null,status===429?{'retry-after':'60'}:{});}
   const type=response.headers.get('content-type');if(!['image/webp','image/png','image/jpeg'].includes(type)){logMedia('unexpected_content_type');return mediaResponse(503);}
