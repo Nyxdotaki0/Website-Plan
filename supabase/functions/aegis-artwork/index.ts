@@ -1,6 +1,7 @@
 import { authClient, serviceClient, consumeLimit } from '../_shared/common.ts';
 const ID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const PATH=new RegExp(`^${ID}/${ID}\\.(webp|png|jpg)$`);
+const PROFILE_PATH=new RegExp(`^${ID}/profile/${ID}\\.(webp|png|jpg)$`);
 const MIME:Record<string,string>={webp:'image/webp',png:'image/png',jpg:'image/jpeg'};
 const MAX=12*1024*1024;
 function reply(status:number,body:BodyInit|null=null,type?:string){return new Response(body,{status,headers:{'Cache-Control':'private, no-store','X-Robots-Tag':'noindex, nofollow, noarchive, noai, noimageai','X-Content-Type-Options':'nosniff',...(type?{'Content-Type':type}:{})}});}
@@ -17,9 +18,10 @@ Deno.serve(async(req)=>{
  const secret=Deno.env.get('AEGIS_ARTWORK_SECRET')||'', supplied=req.headers.get('x-aegis-artwork-secret')||'';
  if(secret.length<32||supplied.length>256||!await equal(secret,supplied)){diagnostic('shared_secret_rejected',403);return reply(403);}
  let payload;try{payload=await smallJson(req);}catch{return reply(400);}
- const path=payload?.path;if(typeof path!=='string'||!PATH.test(path)||typeof payload?.head!=='boolean')return reply(400);
+ const path=payload?.path;if(typeof path!=='string'||(!PATH.test(path)&&!PROFILE_PATH.test(path))||typeof payload?.head!=='boolean')return reply(400);
  if(payload.review!==undefined&&typeof payload.review!=='boolean')return reply(400);
- const review=payload.review===true;
+ const review=payload.review===true;const profile=PROFILE_PATH.test(path);
+ if(profile&&review)return reply(404);
  let stage='service_client';
  try{
   const service=serviceClient();const token=req.headers.get('x-aegis-viewer-token')||'';let viewer=null;let staffReview=false;
@@ -29,7 +31,7 @@ Deno.serve(async(req)=>{
   }
   if(review&&!staffReview)return reply(404);
   if(!review){stage='authorization_rpc';
-  const {data:allowed,error}=await service.rpc('aegis_artwork_pilot_access',{p_name:path,p_viewer:viewer});
+  const {data:allowed,error}=await service.rpc(profile?'aegis_profile_media_access':'aegis_artwork_pilot_access',{p_name:path,p_viewer:viewer});
   if(error){diagnostic(stage,503,error);return reply(503);}if(allowed!==true){diagnostic('authorization_denied',404);return reply(404);}}
   stage='storage_download';
   const {data:file,error:downloadError}=await service.storage.from('aegis-artwork-private').download(path);

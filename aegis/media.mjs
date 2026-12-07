@@ -3,7 +3,9 @@ export const MEDIA_ROOT='/aegis-media/';
 export const SESSION_COOKIE='__Host-nv-aegis-media';
 const ID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const ASSET=new RegExp(`^/aegis-media/(?:review/)?(${ID})/(${ID})\\.(webp|png|jpg)$`);
-export function artworkAssetPath(path){return ASSET.test(path)?path.replace(/^\/aegis-media\/review\//,MEDIA_ROOT):null;}
+const PROFILE_ASSET=new RegExp(`^/aegis-media/profile/(${ID})/(${ID})\\.(webp|png|jpg)$`);
+export function artworkAssetPath(path){return PROFILE_ASSET.test(path)?path:ASSET.test(path)?path.replace(/^\/aegis-media\/review\//,MEDIA_ROOT):null;}
+export function profileMediaEnabled(request,env){return mediaEnabled(request,env)&&(env.AEGIS_PROFILE_HOSTS||'').split(',').map(x=>x.trim()).includes(new URL(request.url).hostname);}
 const JWT=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const PROJECT='https://baaygzddafopihtxyyjq.supabase.co/functions/v1/aegis-artwork';
 export const mediaHeaders=()=>new Headers({'cache-control':'private, no-store, max-age=0','x-robots-tag':'noindex, nofollow, noarchive, noai, noimageai','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin','content-security-policy':"default-src 'none'; sandbox",'referrer-policy':'no-referrer'});
@@ -36,7 +38,8 @@ export async function handleMedia(request,env,upstream=fetch){
   return mediaResponse(204,null,{'set-cookie':`${SESSION_COOKIE}=${sealed}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${token?300:0}`});
  }
  if(request.method!=='GET'&&request.method!=='HEAD')return mediaResponse(405);
- if(url.search||!ASSET.test(path))return mediaResponse(404);
+ const profile=PROFILE_ASSET.exec(path);
+ if(url.search||(!ASSET.test(path)&&!profile)||(profile&&!profileMediaEnabled(request,env)))return mediaResponse(404);
  // No direct navigation/referrer is needed, but reject browser cross-site embedding.
  if(request.headers.get('sec-fetch-site')==='cross-site')return mediaResponse(403);
  const review=path.startsWith(MEDIA_ROOT+'review/');
@@ -44,7 +47,7 @@ export async function handleMedia(request,env,upstream=fetch){
  if(token===null)return mediaResponse(401);
  if(review&&!token)return mediaResponse(404);
  try{
-  const response=await upstream(PROJECT,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:path.slice(MEDIA_ROOT.length+(review?7:0)),head:request.method==='HEAD',...(review?{review:true}:{})})});
+  const response=await upstream(PROJECT,{method:'POST',redirect:'manual',signal:AbortSignal.timeout(15000),headers:{'content-type':'application/json','x-aegis-artwork-secret':env.AEGIS_ARTWORK_SECRET,...(token?{'x-aegis-viewer-token':token}:{})},body:JSON.stringify({path:profile?`${profile[1]}/profile/${profile[2]}.${profile[3]}`:path.slice(MEDIA_ROOT.length+(review?7:0)),head:request.method==='HEAD',...(review?{review:true}:{})})});
   logMedia("upstream_response",response.status);
   if(!response.ok){const status=[401,403,404,429].includes(response.status)?response.status:503;return mediaResponse(status,null,status===429?{'retry-after':'60'}:{});}
   const type=response.headers.get('content-type');if(!['image/webp','image/png','image/jpeg'].includes(type)){logMedia('unexpected_content_type');return mediaResponse(503);}
