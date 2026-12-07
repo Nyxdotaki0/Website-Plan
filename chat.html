@@ -13,7 +13,7 @@
 
     <link rel="stylesheet" href="theme.css?v=25">
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
-    <link rel="stylesheet" href="chat.css?v=20261207-chat-actions1">
+    <link rel="stylesheet" href="chat.css?v=20261207-chat-polish1">
     <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
     <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
@@ -69,6 +69,11 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
             </button>
 
+            <div id="chat-cleanup-notice" class="chat-cleanup-notice" hidden>
+                <span id="chat-cleanup-status" role="status" aria-live="polite"></span>
+                <button id="chat-cleanup-retry" type="button">Retry</button>
+                <button id="chat-cleanup-dismiss" type="button" aria-label="Dismiss attachment cleanup notice">×</button>
+            </div>
             <section id="composer" class="chat-composer" aria-label="Message composer">
                 <div class="chat-composer-inner">
                     <div id="image-preview-row" class="chat-image-preview">
@@ -198,6 +203,9 @@
         const editSave = document.getElementById("edit-message-save");
         let pendingEdit = null;
         let messageActionBusy = false;
+        let activeMessageMenu = null;
+        let cleanupInFlight = false;
+        let cleanupRequested = false;
         const jumpLatestButton = document.getElementById("chat-jump-latest");
         const visualViewport = window.visualViewport;
 
@@ -309,6 +317,7 @@
 
         await loadConversation();
         await loadMessages();
+        if ([...loadedMessages.values()].some(m => m.sender_id === currentUser.id && m.deleted_at)) void retryChatCleanup(false);
         await markConversationRead();
         resizeComposerInput(messageInput);
         updateComposerState();
@@ -474,7 +483,17 @@
             });
 
             imageInput.addEventListener("change", handleSelectedImage);
-            messagesScroll.addEventListener("scroll", updateJumpLatestButton, { passive: true });
+            messagesScroll.addEventListener("scroll", () => {
+                closeAllMessageMenus();
+                updateJumpLatestButton();
+            }, { passive: true });
+            window.addEventListener("resize", () => closeAllMessageMenus(), { passive: true });
+            visualViewport?.addEventListener("resize", () => closeAllMessageMenus(), { passive: true });
+            visualViewport?.addEventListener("scroll", () => closeAllMessageMenus(), { passive: true });
+            document.getElementById("chat-cleanup-retry").addEventListener("click", () => void retryChatCleanup(true));
+            document.getElementById("chat-cleanup-dismiss").addEventListener("click", () => {
+                document.getElementById("chat-cleanup-notice").hidden = true;
+            });
 
             // Keep the hover ghost visible even when this is the first bubble in the scroll area.
             messagesContainer.addEventListener("pointerover", event => {
@@ -496,20 +515,7 @@
                 const menuButton = event.target.closest("[data-message-menu-button]");
                 if (menuButton) {
                     event.stopPropagation();
-                    toggleMessageMenu(menuButton.dataset.messageMenuButton);
-                    return;
-                }
-
-                const actionButton = event.target.closest("[data-message-action]");
-                if (actionButton) {
-                    event.stopPropagation();
-                    const messageId = actionButton.dataset.messageId;
-                    const action = actionButton.dataset.messageAction;
-                    closeAllMessageMenus();
-
-                    if (action === "report") openMessageReport(messageId);
-                    if (action === "edit") openMessageEdit(messageId);
-                    if (action === "delete") void deleteMessage(messageId);
+                    toggleMessageMenu(menuButton.dataset.messageMenuButton, event.detail === 0);
                     return;
                 }
 
@@ -521,6 +527,12 @@
                     if (shouldOpen) {
                         article.classList.add("history-open");
                         historyButton.setAttribute("aria-expanded", "true");
+                        requestAnimationFrame(() => {
+                            const history = article.querySelector(".chat-message-history");
+                            if (!history?.isConnected || !article.classList.contains("history-open")) return;
+                            const rect = history.getBoundingClientRect(), bounds = messagesScroll.getBoundingClientRect();
+                            if (rect.top < bounds.top || rect.bottom > bounds.bottom) history.scrollIntoView({ block: "nearest", behavior: "instant" });
+                        });
                     }
                     return;
                 }
@@ -536,8 +548,19 @@
                 }
             });
 
+            // Portal actions are outside the timeline, so delegate at document level.
             document.addEventListener("click", event => {
-                if (!event.target.closest(".chat-message-menu-wrap")) {
+                const actionButton = event.target.closest("[data-message-action]");
+                if (actionButton && activeMessageMenu?.menu.contains(actionButton)) {
+                    const messageId = actionButton.dataset.messageId;
+                    const action = actionButton.dataset.messageAction;
+                    closeAllMessageMenus(true);
+                    if (action === "report") openMessageReport(messageId);
+                    if (action === "edit") openMessageEdit(messageId);
+                    if (action === "delete") void deleteMessage(messageId);
+                    return;
+                }
+                if (!event.target.closest(".chat-message-menu-wrap, .chat-message-menu.portal")) {
                     closeAllMessageMenus();
                 }
                 if (!event.target.closest("[data-chat-history-button], .chat-message-history")) closeMessageHistories();
@@ -552,8 +575,19 @@
             });
 
             document.addEventListener("keydown", event => {
+                if (activeMessageMenu && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+                    const items = [...activeMessageMenu.menu.querySelectorAll("button")];
+                    if (items.length) {
+                        event.preventDefault();
+                        const i = items.indexOf(document.activeElement);
+                        const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : event.key === "ArrowDown" ? (i + 1) % items.length : (i < 0 ? items.length - 1 : (i - 1 + items.length) % items.length);
+                        items[next].focus({ preventScroll: true });
+                    }
+                    return;
+                }
+                if (event.key === "Tab" && activeMessageMenu) closeAllMessageMenus(true);
                 if (event.key !== "Escape") return;
-                closeAllMessageMenus();
+                closeAllMessageMenus(true);
                 closeMessageHistories();
                 if (reportModal.classList.contains("open")) closeReportModal();
                 if (imageLightbox.classList.contains("open")) closeImageLightbox();
@@ -658,6 +692,7 @@
                 .order("created_at", { ascending: true });
 
             if (generation !== loadGeneration) return;
+            closeAllMessageMenus();
             clearChatAttachments();
             if (error) {
                 loadedMessages.clear();
@@ -741,10 +776,10 @@
                 ? `<div class="chat-message-history" id="message-history-${id}"><span class="chat-history-caption">Previous version</span><div class="chat-history-body">${escapeHtml(message.nv_previous_body ?? "(No text caption)")}</div></div>` : "";
             const actions = !deleted ? `
                 <div class="chat-message-menu-wrap">
-                    <button class="chat-menu-button" type="button" data-message-menu-button="${id}" aria-label="Message actions" aria-expanded="false">⋮</button>
-                    <div id="message-menu-${id}" class="chat-message-menu">
-                        ${mine && canSendMessages ? `<button type="button" data-message-action="edit" data-message-id="${id}">Edit</button>` : ""}
-                        ${mine ? `<button class="danger" type="button" data-message-action="delete" data-message-id="${id}">Delete</button>` : `<button type="button" data-message-action="report" data-message-id="${id}">Report</button>`}
+                    <button class="chat-menu-button" type="button" data-message-menu-button="${id}" aria-label="Message actions" aria-haspopup="menu" aria-controls="message-menu-${id}" aria-expanded="false">⋮</button>
+                    <div id="message-menu-${id}" class="chat-message-menu" role="menu" aria-label="Message actions">
+                        ${mine && canSendMessages ? `<button type="button" role="menuitem" data-message-action="edit" data-message-id="${id}">Edit</button>` : ""}
+                        ${mine ? `<button class="danger" type="button" role="menuitem" data-message-action="delete" data-message-id="${id}">Delete</button>` : `<button type="button" role="menuitem" data-message-action="report" data-message-id="${id}">Report</button>`}
                     </div>
                 </div>` : "";
             return `
@@ -774,22 +809,57 @@
             messagesContainer.querySelectorAll("[data-chat-history-button]").forEach(button => button.setAttribute("aria-expanded", "false"));
         }
 
-        function toggleMessageMenu(messageId) {
-            const target = document.getElementById(`message-menu-${messageId}`);
-            const button = messagesContainer.querySelector(`[data-message-menu-button="${cssEscape(messageId)}"]`);
-            const shouldOpen = !target?.classList.contains("open");
-
-            closeAllMessageMenus();
-
-            if (target && shouldOpen) {
-                target.classList.add("open");
-                button?.setAttribute("aria-expanded", "true");
-            }
+        // The menu is portalled to body while open: bubble backdrop-filters and
+        // scroll containers cannot establish a containing block or clip it.
+        function messageMenuPosition(anchor, width, height, viewport, mine) {
+            const pad = 8, gap = 5;
+            const leftLimit = viewport.left + pad;
+            const rightLimit = viewport.left + viewport.width - pad;
+            const topLimit = viewport.top + pad;
+            const bottomLimit = viewport.top + viewport.height - pad;
+            const preferredX = mine ? anchor.right - width : anchor.left;
+            const left = Math.max(leftLimit, Math.min(preferredX, rightLimit - width));
+            const preferredY = anchor.bottom + gap + height <= bottomLimit ? anchor.bottom + gap : anchor.top - gap - height;
+            const top = Math.max(topLimit, Math.min(preferredY, bottomLimit - height));
+            return { left, top };
         }
 
-        function closeAllMessageMenus() {
-            document.querySelectorAll(".chat-message-menu.open").forEach(menu => menu.classList.remove("open"));
-            document.querySelectorAll("[data-message-menu-button]").forEach(button => button.setAttribute("aria-expanded", "false"));
+        function toggleMessageMenu(messageId, keyboard = false) {
+            if (activeMessageMenu?.id === messageId) { closeAllMessageMenus(true); return; }
+            closeAllMessageMenus();
+            const menu = document.getElementById(`message-menu-${messageId}`);
+            const button = messagesContainer.querySelector(`[data-message-menu-button="${cssEscape(messageId)}"]`);
+            if (!menu || !button) return;
+            closeMessageHistories();
+            const parent = menu.parentElement;
+            activeMessageMenu = { id: messageId, menu, button, parent };
+            document.body.append(menu);
+            menu.classList.add("portal", "open");
+            button.setAttribute("aria-expanded", "true");
+            const css = getComputedStyle(document.documentElement);
+            const inset = side => parseFloat(css.getPropertyValue(`--chat-menu-safe-${side}`)) || 0;
+            const viewport = {left: (visualViewport?.offsetLeft || 0) + inset("left"), top: (visualViewport?.offsetTop || 0) + inset("top"),
+                width: (visualViewport?.width || window.innerWidth) - inset("left") - inset("right"),
+                height: (visualViewport?.height || window.innerHeight) - inset("top") - inset("bottom")};
+            menu.style.maxWidth = `${Math.max(1, viewport.width - 16)}px`;
+            menu.style.maxHeight = `${Math.max(1, viewport.height - 16)}px`;
+            const rect = menu.getBoundingClientRect();
+            const position = messageMenuPosition(button.getBoundingClientRect(), rect.width, rect.height, viewport,
+                button.closest(".chat-message").classList.contains("mine"));
+            menu.style.left = `${position.left}px`;
+            menu.style.top = `${position.top}px`;
+            if (keyboard) menu.querySelector("button")?.focus({ preventScroll: true });
+        }
+
+        function closeAllMessageMenus(restoreFocus = false) {
+            if (!activeMessageMenu) return;
+            const { menu, button, parent } = activeMessageMenu;
+            activeMessageMenu = null;
+            menu.classList.remove("open", "portal");
+            menu.removeAttribute("style");
+            button.setAttribute("aria-expanded", "false");
+            if (parent.isConnected) parent.append(menu); else menu.remove();
+            if (restoreFocus && button.isConnected) button.focus({ preventScroll: true });
         }
 
         async function sendMessage() {
@@ -1037,21 +1107,37 @@
                 });
                 if (error) throw error;
                 if (data?.deleted !== true) throw new Error("The message was not deleted. Please refresh and try again.");
+                // The database transaction records canonical unshared attachments for service-side cleanup.
+                // Start cleanup even if a subsequent timeline refresh fails.
+                if (chatAttachmentPath(data.attachment_url, currentUser.id, conversationId)) void retryChatCleanup(true);
                 await loadMessages();
-                // The RPC has already cleared the stored reference. Clean up only a canonical, unshared attachment.
-                const path = chatAttachmentPath(data.attachment_url, currentUser.id, conversationId);
-                if (path) {
-                    try {
-                        const { data: removed, error: storageError } = await supabase.storage.from("chat-images").remove([path]);
-                        if (storageError || !removed?.length) throw new Error("Attachment cleanup could not be verified");
-                    } catch {
-                        alert("Message deleted, but attachment storage cleanup could not be verified. Please contact support if needed.");
-                    }
-                }
             } catch (error) {
                 alert(error?.message || "Could not delete the message.");
             } finally {
                 messageActionBusy = false;
+            }
+        }
+
+        function showChatCleanupNotice(message) {
+            document.getElementById("chat-cleanup-status").textContent = message;
+            document.getElementById("chat-cleanup-notice").hidden = !message;
+        }
+
+        async function retryChatCleanup(showFailure = true) {
+            if (cleanupInFlight) { cleanupRequested ||= showFailure; return; }
+            cleanupInFlight = true;
+            const retry = document.getElementById("chat-cleanup-retry");
+            retry.disabled = true;
+            try {
+                const { data, error } = await supabase.functions.invoke("chat-attachment-cleanup", { body: { conversation_id: conversationId } });
+                if (error || typeof data?.pending !== "boolean") throw new Error("Cleanup unavailable");
+                showChatCleanupNotice(data.pending ? "Message deleted. Attachment cleanup is pending." : "");
+            } catch {
+                if (showFailure) showChatCleanupNotice("Message deleted. Attachment cleanup is pending. Retry when connected.");
+            } finally {
+                cleanupInFlight = false;
+                retry.disabled = false;
+                if (cleanupRequested) { cleanupRequested = false; void retryChatCleanup(true); }
             }
         }
 
