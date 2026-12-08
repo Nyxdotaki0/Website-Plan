@@ -7,8 +7,9 @@ const env={...config.vars,AEGIS_ARTWORK_SECRET:'test-only-secret-longer-than-thi
 const prod='nullverse.dev', preview='aegis-preview.nullverse.dev';
 const req=(path,host=prod,options={})=>new Request(`https://${host}${path}`,options);
 const read=(route,host)=>handleMedia(req('/aegis-media/'+route,host),env);
-test('production gallery opt-in enabled, other production upload flags remain off',async()=>{
- for(const route of ['status','profile-status','world-status','studio-status']){const r=await read(route,prod);assert.equal(r.status,200);const d=await r.json();assert.equal(d.uploads,route==='status');assert.equal(d.enabled??d.test,route==='profile-status'?false:true);}
+test('production expanded gallery, profile, world and studio upload switches are enabled',async()=>{
+ const expected={'status':{enabled:true,uploads:true,expanded:true},'profile-status':{test:false,uploads:true},'world-status':{enabled:true,uploads:true},'studio-status':{enabled:true,uploads:true}};
+ for(const [route,body] of Object.entries(expected)){const r=await read(route,prod);assert.equal(r.status,200);assert.deepEqual(await r.json(),body);}
 });
 test('preview pilot and owner test stay available, production test stays unavailable',async()=>{
  assert.deepEqual(await (await read('status',preview)).json(),{enabled:true,uploads:true,expanded:true});
