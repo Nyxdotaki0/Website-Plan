@@ -1,4 +1,4 @@
-import { initializeArtworkBridge } from "./aegis-artwork-client.js?v=20261205b";
+import { initializeArtworkBridge } from "./aegis-artwork-client.js?v=20261208-universal1";
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/+esm';
 
 const supabaseUrl = "https://baaygzddafopihtxyyjq.supabase.co";

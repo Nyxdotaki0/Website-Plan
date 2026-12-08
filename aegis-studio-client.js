@@ -1,5 +1,5 @@
 // Separate namespaces prevent a profile draft from being authorized by gallery metadata.
-import {syncArtworkSession} from './aegis-artwork-client.js?v=20261205b';
+import {syncArtworkSession} from './aegis-artwork-client.js?v=20261208-universal1';
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXT={'image/webp':'webp','image/png':'png','image/jpeg':'jpg'};
 const HOSTS=['nullverse.dev','aegis-preview.nullverse.dev'];

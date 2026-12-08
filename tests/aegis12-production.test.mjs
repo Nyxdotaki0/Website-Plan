@@ -11,8 +11,8 @@ test('production gallery opt-in enabled, other production upload flags remain of
  for(const route of ['status','profile-status','world-status','studio-status']){const r=await read(route,prod);assert.equal(r.status,200);const d=await r.json();assert.equal(d.uploads,route==='status');assert.equal(d.enabled??d.test,route==='profile-status'?false:true);}
 });
 test('preview pilot and owner test stay available, production test stays unavailable',async()=>{
- assert.deepEqual(await (await read('status',preview)).json(),{enabled:true,uploads:true});
- assert.deepEqual(await (await read('profile-status',preview)).json(),{test:true,uploads:false});
+ assert.deepEqual(await (await read('status',preview)).json(),{enabled:true,uploads:true,expanded:true});
+ assert.deepEqual(await (await read('profile-status',preview)).json(),{test:true,uploads:true,previewUploads:true});
  assert.equal(env.AEGIS_ARTWORK_DISTINCT_MODE,'observe');
  const p='/aegis-media/profile-test/12345678-1234-1234-1234-123456789abc/12345678-1234-1234-1234-123456789def.png';
  assert.equal((await handleMedia(req(p),env,()=>{throw Error('unexpected fetch')})).status,404);

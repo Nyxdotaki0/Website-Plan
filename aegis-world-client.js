@@ -1,5 +1,5 @@
 // Real editor upload integration, gated until production delivery is ready.
-import {syncArtworkSession} from './aegis-artwork-client.js?v=20261205b';
+import {syncArtworkSession} from './aegis-artwork-client.js?v=20261208-universal1';
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXT={'image/webp':'webp','image/png':'png','image/jpeg':'jpg'};
 const BUCKETS=new Set(['world-images','world-covers','world-backgrounds','world-card-images','world-index-images','world-section-card-images']);

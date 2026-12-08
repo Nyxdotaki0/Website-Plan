@@ -1,5 +1,5 @@
 // Profile primary-media integration. Never publish a preview-test URL or a token.
-import {syncArtworkSession} from './aegis-artwork-client.js?v=20261205b';
+import {syncArtworkSession} from './aegis-artwork-client.js?v=20261208-universal1';
 const ROOT='/aegis-media/';
 const ID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID=new RegExp(`^${ID}$`), LIVE=new RegExp(`^${ROOT}profile/${ID}/${ID}\\.(webp|png|jpg)$`);
@@ -10,13 +10,13 @@ export async function profileMediaStatus(host=globalThis.location?.hostname,fetc
  try{
   const r=await fetcher(ROOT+'profile-status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(2500)});
   if(!r.ok)return {test:false,uploads:false};const d=await r.json();
-  return {test:host==='aegis-preview.nullverse.dev'&&d?.test===true,uploads:host==='nullverse.dev'&&d?.uploads===true};
+  return {test:host==='aegis-preview.nullverse.dev'&&d?.test===true,uploads:d?.uploads===true&&(host==='nullverse.dev'||(host==='aegis-preview.nullverse.dev'&&d?.previewUploads===true))};
  }catch{return {test:false,uploads:false};}
 }
 export function primaryUploadMode({host,status,requested,currentUrl}){
  // Once requested, or if the image is already protected, never silently downgrade.
  if(requested===true||isProtectedProfileReference(currentUrl)||(status?.uploads===true&&requested!==false)){
-  if(host!=='nullverse.dev'||status?.uploads!==true)throw Error('Protected profile uploads are currently unavailable. Your existing image was not changed.');
+  if(!['nullverse.dev','aegis-preview.nullverse.dev'].includes(host)||status?.uploads!==true)throw Error('Protected profile uploads are currently unavailable. Your existing image was not changed.');
   return 'protected';
  }
  return 'legacy';

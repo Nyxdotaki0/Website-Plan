@@ -8,7 +8,7 @@ const OFF=Object.freeze({enabled:false,uploads:false});
 let bridgePromise;
 const guestPreview=()=>{try{return sessionStorage.getItem('nullverse_architect_guest_preview')==='true';}catch{return false;}};
 export async function artworkStatus(fetcher=fetch){
- try{const r=await fetcher(ROOT+'status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(2500)});if(!r.ok)return OFF;const d=await r.json();return d?.enabled===true?{enabled:true,uploads:d.uploads===true}:OFF;}catch{return OFF;}
+ try{const r=await fetcher(ROOT+'status',{cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(2500)});if(!r.ok)return OFF;const d=await r.json();return d?.enabled===true?{enabled:true,uploads:d.uploads===true,...(d.expanded===true&&d.uploads===true?{expanded:true}:{})}:OFF;}catch{return OFF;}
 }
 export async function syncArtworkSession(session,fetcher=fetch){
  const token=guestPreview()?'':session?.access_token||'';
@@ -32,6 +32,19 @@ export function initializeArtworkBridge(client){
 }
 export function eligiblePilotItem({folderId,ageRating,censorMode,warnings,locked}){
  return !folderId&&ageRating==='all_ages'&&censorMode==='none'&&Array.isArray(warnings)&&warnings.length===0&&!locked;
+}
+// Only new safe folder/locked primary images are enabled by the expanded host flag.
+// Folder ancestry is enforced again by the service-only SQL delivery function.
+export function eligibleExpandedItem({folderId,ageRating,censorMode,warnings}, folders, ownerId){
+ if(ageRating!=='all_ages'||censorMode!=='none'||!Array.isArray(warnings)||warnings.length)return false;
+ const seen=new Set();let id=folderId;
+ while(id){
+  if(seen.has(id)||seen.size>=64)return false;
+  seen.add(id);const f=folders.find(x=>x.id===id&&x.owner_id===ownerId);
+  if(!f||f.age_rating!=='all_ages'||f.censor_mode!=='none'||!Array.isArray(f.content_warnings)||f.content_warnings.length)return false;
+  id=f.parent_id;
+ }
+ return true;
 }
 const EXT={'image/webp':'webp','image/png':'png','image/jpeg':'jpg'};
 export async function uploadProtectedArtwork(client,userId,file,{preserve=false,optimize}={}){

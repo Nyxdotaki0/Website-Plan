@@ -11,6 +11,7 @@ export function artworkAssetPath(path){return STUDIO_ASSET.test(path)?path:WORLD
 export function profileMediaEnabled(request,env){return mediaEnabled(request,env)&&(env.AEGIS_PROFILE_HOSTS||'').split(',').map(x=>x.trim()).includes(new URL(request.url).hostname);}
 const profileTestEnabled=(request,env)=>profileMediaEnabled(request,env)&&new URL(request.url).hostname==='aegis-preview.nullverse.dev'&&env.AEGIS_PROFILE_TEST==='true';
 const profileUploadEnabled=(request,env)=>profileMediaEnabled(request,env)&&new URL(request.url).hostname==='nullverse.dev'&&env.AEGIS_PROFILE_LIVE_UPLOADS==='true';
+const profilePreviewUploadEnabled=(request,env)=>profileTestEnabled(request,env)&&env.AEGIS_PROFILE_PREVIEW_UPLOADS==='true'&&hosts(env.AEGIS_ARTWORK_HOSTS).includes('nullverse.dev')&&hosts(env.AEGIS_PROFILE_HOSTS).includes('nullverse.dev');
 const hosts=(v)=>(v||'').split(',').map(x=>x.trim());
 export const worldMediaEnabled=(request,env)=>mediaEnabled(request,env)&&hosts(env.AEGIS_WORLD_HOSTS).includes(new URL(request.url).hostname);
 // Never allow editors to write live shared references unless production delivery is configured.
@@ -40,8 +41,8 @@ export function logMedia(stage, status) { console.log(JSON.stringify({system:"ae
 export async function handleMedia(request,env,upstream=fetch){
  const url=new URL(request.url), path=url.pathname;
  if(!mediaEnabled(request,env))return mediaResponse(404);
- if(path===MEDIA_ROOT+'status'&&request.method==='GET')return mediaResponse(200,JSON.stringify({enabled:true,uploads:(env.AEGIS_ARTWORK_UPLOAD_HOSTS||'').split(',').map(x=>x.trim()).includes(url.hostname)}),{'content-type':'application/json'});
- if(path===MEDIA_ROOT+'profile-status'&&request.method==='GET')return mediaResponse(200,JSON.stringify({test:profileTestEnabled(request,env),uploads:profileUploadEnabled(request,env)}),{'content-type':'application/json'});
+ if(path===MEDIA_ROOT+'status'&&request.method==='GET')return mediaResponse(200,JSON.stringify({enabled:true,uploads:hosts(env.AEGIS_ARTWORK_UPLOAD_HOSTS).includes(url.hostname),...(hosts(env.AEGIS_GALLERY_EXPANDED_HOSTS).includes(url.hostname)&&hosts(env.AEGIS_ARTWORK_UPLOAD_HOSTS).includes(url.hostname)&&hosts(env.AEGIS_ARTWORK_HOSTS).includes('nullverse.dev')?{expanded:true}:{})}),{'content-type':'application/json'});
+ if(path===MEDIA_ROOT+'profile-status'&&request.method==='GET')return mediaResponse(200,JSON.stringify({test:profileTestEnabled(request,env),uploads:profileUploadEnabled(request,env)||profilePreviewUploadEnabled(request,env),...(profilePreviewUploadEnabled(request,env)?{previewUploads:true}:{})}),{'content-type':'application/json'});
  if(path===MEDIA_ROOT+'world-status'&&request.method==='GET')return worldMediaEnabled(request,env)?mediaResponse(200,JSON.stringify({enabled:true,uploads:worldUploadEnabled(request,env)}),{'content-type':'application/json'}):mediaResponse(404);
  if(path===MEDIA_ROOT+'studio-status'&&request.method==='GET')return studioMediaEnabled(request,env)?mediaResponse(200,JSON.stringify({enabled:true,uploads:studioUploadEnabled(request,env)}),{'content-type':'application/json'}):mediaResponse(404);
  if(path===MEDIA_ROOT+'session'){

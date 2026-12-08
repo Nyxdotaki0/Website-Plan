@@ -4879,7 +4879,7 @@
                     <div class="wide"><label>Content Warnings</label><div id="item-warning-grid" class="warning-grid"></div></div>
                     <div class="wide" id="aegis-artwork-options" hidden>
                         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aegis-artwork-optin" style="width:auto">Use Aegis protected storage (pilot)</label>
-                        <p class="mini-note">For new, root-level All Ages items with no content warnings, censoring or showcase lock. Aegis restricts bulk collection, but viewers can still copy what they see. Existing files are not migrated.</p>
+                        <p class="mini-note">For new All Ages items without content warnings or censoring. Folder and locked-showcase support depends on the current rollout. Aegis restricts bulk collection, but viewers can still copy what they see. Existing files are not migrated.</p>
                         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aegis-artwork-account-only" style="width:auto">Require an account to retrieve this protected image</label>
                         <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="aegis-artwork-preserve" style="width:auto">Keep my externally prepared display image bytes unchanged</label>
                         <p class="mini-note">Optional for artist-prepared copies, including <a href="https://glaze.cs.uchicago.edu/" target="_blank" rel="noopener noreferrer">Glaze</a> output. No cloaking is applied or verified by Nullverse. This serves the chosen file unchanged, including any embedded metadata; keep your original offline. PNG, JPEG or WebP, max 12 MB.</p>
@@ -5010,7 +5010,7 @@
         ]);
         if (__nvCreatorPrivacyState?.denied) await new Promise(() => { });
         import { supabase, artworkPilot } from "./supabaseClient.js";
-        import { isProtectedArtworkReference, eligiblePilotItem, uploadProtectedArtwork } from "./aegis-artwork-client.js?v=20261205b";
+        import { isProtectedArtworkReference, eligiblePilotItem, eligibleExpandedItem, uploadProtectedArtwork } from "./aegis-artwork-client.js?v=20261208-universal1";
         import { getNullverseAccessContext, exitArchitectGuestPreview, showAdultGuestGate } from "./nullverse-guest.js?v=20260907-phaseb1";
         import { optimizeImage } from "./imageUtils.js";
         import { createNotification } from "./notifications.js";
@@ -5869,7 +5869,7 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
                 .filter(item => {
                     const fid = item.folder_id || null;
                     if (currentFolderId) return sameId(fid, currentFolderId);
-                    return !fid || !folderIds.has(String(fid));
+                    return !fid || (!isProtectedArtworkReference(item.image_url) && !folderIds.has(String(fid)));
                 })
                 .filter(item => isOwner || viewerCanSeeModeratedGalleryItem(item) || canShowRecord(item).showCard)
                 .sort(sortRecords);
@@ -6489,7 +6489,7 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
             $("aegis-artwork-optin").checked = alreadyProtected;
             $("aegis-artwork-optin").disabled = !!item;
             $("aegis-artwork-account-only").checked = !!item?.aegis_account_only;
-            $("aegis-artwork-preserve").checked = false;
+            $("aegis-artwork-preserve").checked = true;
             $("aegis-artwork-preserve").disabled = !!item && !artworkPilot.uploads;
             setItemPreview(item?.image_url || "", pendingPlacement);
             $("delete-item-button").style.display = item ? "inline-flex" : "none";
@@ -6714,7 +6714,9 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
                 message.className = "status-message";
                 let imageUrl = item?.image_url || "";
                 const protectedItem = isProtectedArtworkReference(imageUrl) || (!item && artworkPilot.uploads && $("aegis-artwork-optin").checked);
-                if (protectedItem && !eligiblePilotItem({folderId:$("item-folder-id").value,ageRating:$("item-age-rating").value,censorMode:$("item-censor-mode").value,warnings:readWarningChecks("item-warning-grid"),locked:$("item-showcase-access").value==="locked"})) throw Error("Protected artwork pilot requires a root-level All Ages item without warnings, censoring or showcase lock.");
+                const mediaSettings = {folderId:$("item-folder-id").value,ageRating:$("item-age-rating").value,censorMode:$("item-censor-mode").value,warnings:readWarningChecks("item-warning-grid"),locked:$("item-showcase-access").value==="locked"};
+                const expanded = artworkPilot.expanded === true || (isProtectedArtworkReference(item?.image_url) && !itemFile && (item.folder_id || item.showcase_locked));
+                if (protectedItem && !(expanded ? eligibleExpandedItem(mediaSettings,folders,currentUser.id) : eligiblePilotItem(mediaSettings))) throw Error(expanded ? "Protected gallery images require All Ages, uncensored items and folders without warnings." : "Protected artwork pilot requires a root-level All Ages item without warnings, censoring or showcase lock.");
                 if (protectedItem && itemFile && !artworkPilot.uploads) throw Error("Protected uploads are disabled on this host; keep the existing image.");
                 if (itemFile) {
                     message.textContent = item ? "Uploading replacement image..." : "Uploading gallery image...";
