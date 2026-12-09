@@ -1,3 +1,4 @@
+import { splitChatReportDetails } from "./nullverse-report-context.js?v=20261209-unified1";
 import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
 import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { createNotification } from "./notifications.js";
@@ -333,7 +334,9 @@ function renderReportCard(report) {
     const typeLabel = formatReportType(report.report_type);
     const canUserAction = reportedUser && canModerateUsers(currentPermissions) && canModerateTarget(currentProfile, reportedUser);
 
-    const moderationAction = renderPrimaryTargetAction(report, target);
+    const isClosed = ["resolved", "dismissed", "archived"].includes(status);
+    const moderationAction = isClosed ? "" : renderPrimaryTargetAction(report, target);
+    const chatEvidence = report.report_type === "message" ? splitChatReportDetails(report.details) : {details: report.details, entries: null};
     const evidenceToken = getReportEvidenceToken(report);
 
     return `
@@ -358,28 +361,49 @@ function renderReportCard(report) {
                         <div class="admin-case-summary"><span>Reporter</span><strong>${escapeHtml(profileLabel(reporter))}</strong></div>
                         <div class="admin-case-summary"><span>Reported creator</span><strong>${escapeHtml(profileLabel(reportedUser))}</strong></div>
                     </div>
-                    ${report.reported_text ? `<div class="admin-case-block"><strong>Reported content snapshot</strong><p>${escapeHtml(report.reported_text)}</p></div>` : ""}
+                    ${report.reported_text ? `<div class="admin-case-block ${report.report_type === "message" ? "admin-reported-message" : ""}"><strong>${report.report_type === "message" ? "Reported message · at submission" : "Reported content snapshot"}</strong><p>${escapeHtml(report.reported_text)}</p></div>` : ""}
+                    ${report.report_type === "message" ? renderChatReportTranscript(chatEvidence.entries) : ""}
                     ${target.snapshot && target.snapshot !== report.reported_text ? `<div class="admin-case-block"><strong>Current target context</strong><p>${escapeHtml(target.snapshot)}</p></div>` : ""}
-                    <div class="admin-case-block"><strong>Reporter details</strong><p>${escapeHtml(report.details || "No additional details provided.")}</p></div>
+                    <div class="admin-case-block"><strong>Reporter details</strong><p>${escapeHtml(chatEvidence.details || "No additional details provided.")}</p></div>
                     ${report.resolution ? `<div class="admin-case-block"><strong>Existing resolution note</strong><p>${escapeHtml(report.resolution)}</p></div>` : ""}
                 </div>
 
                 <aside class="admin-case-actions-panel">
-                    <strong>Staff action & resolution note</strong>
-                    <textarea class="admin-case-note" data-report-note="${escapeAttr(report.id)}" placeholder="Document what you reviewed and why you are taking this action…">${escapeHtml(report.resolution || "")}</textarea>
-                    <div class="admin-case-actions">
-                        ${target.link ? `<a class="admin-button" href="${escapeAttr(target.link)}">Open Target</a>` : ""}
-                        ${target.reviewImage ? `<a class="admin-button" href="${escapeAttr(target.reviewImage)}" target="_blank" rel="noopener noreferrer">Review Protected Image (MFA)</a>` : ""}
-                        ${evidenceToken ? `<button class="admin-button" type="button" data-report-action="evidence" data-report-id="${escapeAttr(report.id)}">View Evidence</button>` : ""}
-                        ${status !== "under_review" && !["resolved", "dismissed", "archived"].includes(status) ? `<button class="admin-button" type="button" data-report-action="claim" data-report-id="${escapeAttr(report.id)}">Mark Under Review</button>` : ""}
-                        ${moderationAction}
-                        ${canUserAction ? `<button class="admin-button warning" type="button" data-report-action="moderate-user" data-report-id="${escapeAttr(report.id)}">Moderate Account</button>` : ""}
-                        ${!["resolved", "dismissed", "archived"].includes(status) ? `<button class="admin-button good" type="button" data-report-action="resolve" data-report-id="${escapeAttr(report.id)}">Resolve</button><button class="admin-button" type="button" data-report-action="dismiss" data-report-id="${escapeAttr(report.id)}">Dismiss</button>` : ""}
-                        ${status !== "archived" ? `<button class="admin-button" type="button" data-report-action="archive" data-report-id="${escapeAttr(report.id)}">Archive</button>` : ""}
+                    <strong>Review & resolve</strong>
+                    <div class="admin-case-action-group">
+                        <span class="admin-case-step">1 · Review evidence</span>
+                        <div class="admin-case-actions">
+                            ${target.link ? `<a class="admin-button" href="${escapeAttr(target.link)}">Open Target</a>` : ""}
+                            ${target.reviewImage ? `<a class="admin-button" href="${escapeAttr(target.reviewImage)}" target="_blank" rel="noopener noreferrer">Review Protected Image (MFA)</a>` : ""}
+                            ${evidenceToken ? `<button class="admin-button" type="button" data-report-action="evidence" data-report-id="${escapeAttr(report.id)}">View Evidence</button>` : ""}
+                            ${status !== "under_review" && !isClosed ? `<button class="admin-button" type="button" data-report-action="claim" data-report-id="${escapeAttr(report.id)}">Mark Under Review</button>` : ""}
+                        </div>
+                        ${report.report_type === "message" ? `<p class="admin-case-help">Review the saved transcript here. Staff do not need to open the private conversation.</p>` : ""}
+                    </div>
+                    <div class="admin-case-action-group">
+                        <label class="admin-case-step" for="case-note-${escapeAttr(report.id)}">2 · Resolution note</label>
+                        <textarea id="case-note-${escapeAttr(report.id)}" class="admin-case-note" data-report-note="${escapeAttr(report.id)}" placeholder="Document what you reviewed and why you are taking this action…">${escapeHtml(report.resolution || "")}</textarea>
+                        <p class="admin-case-help">Required for content removal, resolving or dismissing a report.</p>
+                    </div>
+                    ${!isClosed && (moderationAction || canUserAction) ? `<div class="admin-case-action-group"><span class="admin-case-step">3 · Take action if needed</span><div class="admin-case-actions">${moderationAction}${canUserAction ? `<button class="admin-button warning" type="button" data-report-action="moderate-user" data-report-id="${escapeAttr(report.id)}">Moderate Account</button>` : ""}</div><p class="admin-case-help">Content removal or hiding also resolves the case. Account moderation is separate.</p></div>` : ""}
+                    <div class="admin-case-action-group">
+                        <span class="admin-case-step">${isClosed ? "Case management" : "4 · Close case"}</span>
+                        <div class="admin-case-actions">
+                            ${!isClosed ? `<button class="admin-button good" type="button" data-report-action="resolve" data-report-id="${escapeAttr(report.id)}">Resolve</button><button class="admin-button" type="button" data-report-action="dismiss" data-report-id="${escapeAttr(report.id)}">Dismiss</button>` : ""}
+                            ${status !== "archived" ? `<button class="admin-button" type="button" data-report-action="archive" data-report-id="${escapeAttr(report.id)}">Archive</button>` : ""}
+                        </div>
                     </div>
                 </aside>
             </div>
         </article>`;
+}
+
+function renderChatReportTranscript(entries) {
+    if (entries === null) return `<div class="admin-case-block"><strong>Conversation context</strong><p>This report does not include a structured transcript. Review the saved message snapshot and reporter details.</p></div>`;
+    return `<details class="admin-case-block admin-chat-transcript" open><summary>Lead-up · ${entries.length} preceding message${entries.length === 1 ? "" : "s"}</summary>
+        <p class="admin-case-help">Reporter-supplied snapshot of recent visible messages; not independently verified. Deleted messages and attachments are placeholders. Long messages may be shortened.</p>
+        ${entries.length ? `<ol>${entries.map(row => `<li><div><strong>${escapeHtml(row.author || "Participant")}</strong><time>${escapeHtml(row.at ? formatDate(row.at) : "")}</time></div><p>${escapeHtml(row.text)}${row.truncated ? " … [shortened]" : ""}${row.attachment && row.text !== "[Image attachment]" ? " [Image attachment]" : ""}</p></li>`).join("")}</ol>` : `<p>No preceding messages were loaded when this report was submitted.</p>`}
+    </details>`;
 }
 
 function renderPrimaryTargetAction(report, target) {
@@ -503,10 +527,10 @@ function resolveReportTarget(report) {
         return {
             kind: "message",
             title: "Private Message",
-            link: message?.conversation_id ? `chat.html?id=${encodeURIComponent(message.conversation_id)}` : (reportedUser?.username ? `profile.html?user=${encodeURIComponent(reportedUser.username)}` : null),
-            status: message ? (message.deleted_at ? "removed" : "available") : (messageId ? "unavailable" : "snapshot only"),
+            link: null,
+            status: message ? (String(message.sender_id) !== String(report.reported_user_id) ? "sender mismatch — verify" : message.deleted_at ? "removed" : "available") : (messageId ? "unavailable" : "snapshot only"),
             snapshot: message?.body || report.reported_text || (message?.image_url ? "[Image message]" : ""),
-            action: message && !message.deleted_at ? "remove-community" : null,
+            action: message && !message.deleted_at && String(message.sender_id) === String(report.reported_user_id) ? "remove-community" : null,
             removeLabel: "Remove Message",
             id: message?.id || messageId || ""
         };
@@ -536,30 +560,38 @@ function reportMatchesType(report, filter) {
     return true;
 }
 
+const reportsBusy = new Set();
 async function handleReportClick(event) {
     const button = event.target.closest("[data-report-action]");
     if (!button) return;
     const reportId = button.dataset.reportId;
     const action = button.dataset.reportAction;
     const report = state.reports.find(item => String(item.id) === String(reportId));
-    if (!report) return;
+    if (!report || reportsBusy.has(reportId)) return;
+    reportsBusy.add(reportId);
+    const buttons = [...button.closest("[data-report-card]").querySelectorAll("button[data-report-action]")];
+    buttons.forEach(el => el.disabled = true);
+    try {
 
-    if (action === "claim") return updateReportStatus(report, "under_review", { requireNote: false });
-    if (action === "resolve") return updateReportStatus(report, "resolved", { requireNote: true });
-    if (action === "dismiss") return updateReportStatus(report, "dismissed", { requireNote: true });
-    if (action === "archive") return archiveReport(report);
-    if (action === "evidence") return openReportEvidence(report);
-    if (action === "moderate-user") return openAccountModeration(report.reported_user_id, getReportNote(report.id));
-    if (action === "hide-world") return hideReportedWorld(report);
-    if (action === "delete-world") return deleteReportedWorld(report);
-    if (action === "hide-addition") return hideReportedAddition(report);
-    if (action === "hide-gallery") return hideReportedGallery(report);
-    if (action === "delete-gallery") return deleteReportedGallery(report);
-    if (action === "remove-community") return removeReportedCommunity(report);
+    if (action === "claim") return await updateReportStatus(report, "under_review", { requireNote: false });
+    if (action === "resolve") return await updateReportStatus(report, "resolved", { requireNote: true });
+    if (action === "dismiss") return await updateReportStatus(report, "dismissed", { requireNote: true });
+    if (action === "archive") return await archiveReport(report);
+    if (action === "evidence") return await openReportEvidence(report);
+    if (action === "moderate-user") return await openAccountModeration(report.reported_user_id, getReportNote(report.id));
+    if (action === "hide-world") return await hideReportedWorld(report);
+    if (action === "delete-world") return await deleteReportedWorld(report);
+    if (action === "hide-addition") return await hideReportedAddition(report);
+    if (action === "hide-gallery") return await hideReportedGallery(report);
+    if (action === "delete-gallery") return await deleteReportedGallery(report);
+    if (action === "remove-community") return await removeReportedCommunity(report);
+    } catch (error) { toast(error?.message || "Could not complete this case action.", "error"); }
+    finally { reportsBusy.delete(reportId); buttons.forEach(el => el.disabled = false); }
 }
 
 function getReportEvidenceToken(report = {}) {
-    const match = String(report.details || "").match(/Evidence reference:\s*(NVE-[A-Z0-9-]+)/i);
+    const details = report.report_type === "message" ? splitChatReportDetails(report.details).details : report.details;
+    const match = String(details || "").match(/(?:^|\n)Evidence reference:\s*(NVE-[A-Z0-9-]+)/i);
     return match ? match[1].toUpperCase() : "";
 }
 
@@ -571,6 +603,7 @@ async function openReportEvidence(report = {}) {
         .from("report_evidence")
         .select("evidence_token,reporter_id,source_url,reason_snapshot,details_snapshot,file_paths,created_at")
         .eq("evidence_token", token)
+        .eq("reporter_id", report.reporter_id)
         .maybeSingle();
 
     if (error) {
@@ -637,9 +670,9 @@ async function updateReportStatus(report, status, { requireNote = false, skipRel
     }
     if (status === "under_review") payload.assigned_to = currentUser.id;
 
-    const { error } = await supabase.from("reports").update(payload).eq("id", report.id);
-    if (error) {
-        toast(error.message, "error");
+    const { data, error } = await supabase.from("reports").update(payload).eq("id", report.id).select("id").maybeSingle();
+    if (error || !data) {
+        toast(error?.message || "Report status could not be updated. Check permissions and refresh.", "error");
         return false;
     }
 
@@ -676,7 +709,8 @@ async function hideReportedWorld(report) {
     const label = contentLabel(world.content_type);
     await writeModerationLog({ targetUserId: world.owner_id, action: `${label}_hidden`, reason: note });
     await safeNotify({ recipientId: world.owner_id, worldId: world.id, type: "world_hidden", message: `Your ${label} "${world.title || "Untitled"}" was hidden by moderation. Reason: ${note}`, link: "dashboard.html" });
-    await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    const closed = await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    if (!closed) { toast("Content action completed, but the report could not be closed. Refresh and resolve it manually.", "error"); await loadReports(); return; }
     toast(`${capitalize(label)} hidden and report resolved.`, "success");
     await Promise.allSettled([loadReports(), loadMetrics()]);
 }
@@ -700,7 +734,8 @@ async function deleteReportedWorld(report) {
     const result = await deleteWorldForModeration(world.id, confirmedReason);
     if (!result.ok) return toast(formatPermanentDeleteError(result.error), "error");
 
-    await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    const closed = await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    if (!closed) { toast("Content action completed, but the report could not be closed. Refresh and resolve it manually.", "error"); await loadReports(); return; }
     toast(`${capitalize(contentLabel(world.content_type))} permanently deleted and report resolved.`, "success");
     await Promise.allSettled([loadReports(), loadMetrics()]);
 }
@@ -716,7 +751,8 @@ async function hideReportedAddition(report) {
 
     await writeModerationLog({ targetUserId: addition.author_id, action: "addition_hidden", reason: note });
     await safeNotify({ recipientId: addition.author_id, additionId: addition.id, type: "addition_hidden", message: `Your addition "${addition.title || "Untitled Addition"}" was hidden by moderation. Reason: ${note}`, link: `addition.html?id=${encodeURIComponent(addition.id)}` });
-    await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    const closed = await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    if (!closed) { toast("Content action completed, but the report could not be closed. Refresh and resolve it manually.", "error"); await loadReports(); return; }
     toast("Addition hidden and report resolved.", "success");
     await Promise.allSettled([loadReports(), loadMetrics()]);
 }
@@ -732,7 +768,8 @@ async function hideReportedGallery(report) {
 
     await writeModerationLog({ targetUserId: item.owner_id, action: "gallery_item_hidden", reason: note });
     await safeNotify({ recipientId: item.owner_id, type: "gallery_item_hidden", message: `Your gallery item "${item.title || "Untitled Gallery Item"}" was hidden by moderation. Reason: ${note}`, link: `creator-gallery-item.html?id=${encodeURIComponent(item.id)}` });
-    await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    const closed = await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    if (!closed) { toast("Content action completed, but the report could not be closed. Refresh and resolve it manually.", "error"); await loadReports(); return; }
     toast("Gallery item hidden and report resolved.", "success");
     await Promise.allSettled([loadReports(), loadMetrics()]);
 }
@@ -750,7 +787,8 @@ async function deleteReportedGallery(report) {
 
     await writeModerationLog({ targetUserId: item.owner_id, action: "gallery_item_deleted", reason: note });
     await safeNotify({ recipientId: item.owner_id, type: "gallery_item_deleted", message: `Your gallery item "${item.title || "Untitled Gallery Item"}" was removed by moderation. Reason: ${note}`, link: "dashboard.html" });
-    await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    const closed = await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    if (!closed) { toast("Content action completed, but the report could not be closed. Refresh and resolve it manually.", "error"); await loadReports(); return; }
     toast("Gallery item deleted and report resolved.", "success");
     await Promise.allSettled([loadReports(), loadMetrics()]);
 }
@@ -787,7 +825,11 @@ async function removeReportedCommunity(report) {
     } else if (type === "message") {
         const messageId = getReportMessageId(report);
         if (!messageId) return toast("This older message report does not contain a message ID. You can still moderate the account and resolve the report from the saved snapshot.", "error");
-        result = await supabase.from("messages").delete().eq("id", messageId);
+        const targetMessage = state.reportContext.messages.get(messageId);
+        if (!targetMessage || String(targetMessage.sender_id) !== String(report.reported_user_id)) return toast("The message could not be verified against the reported sender.", "error");
+        if (!confirm("Remove the reported message permanently and resolve this report?")) return;
+        const deleted = await supabase.from("messages").delete().eq("id", messageId).eq("sender_id", report.reported_user_id).select("id").maybeSingle();
+        result = { error: deleted.error || (!deleted.data ? new Error("No message was removed. Check staff permissions and refresh.") : null) };
         action = "message_removed";
         notificationLink = "messages.html";
         removalName = "message";
@@ -797,7 +839,8 @@ async function removeReportedCommunity(report) {
 
     await writeModerationLog({ targetUserId: report.reported_user_id || null, action, reason: note });
     await safeNotify({ recipientId: report.reported_user_id, type: action, message: `A ${removalName} you posted was removed by moderation. Reason: ${note}`, link: notificationLink });
-    await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    const closed = await updateReportStatus(report, "resolved", { requireNote: false, skipReload: true });
+    if (!closed) { toast("Content action completed, but the report could not be closed. Refresh and resolve it manually.", "error"); await loadReports(); return; }
     toast(`${capitalize(removalName)} removed and report resolved.`, "success");
     await Promise.allSettled([loadReports(), loadMetrics()]);
 }
@@ -1668,8 +1711,10 @@ function getReportGalleryItemId(report = {}) {
 function getReportMessageId(report = {}) {
     const direct = report.message_id || report.target_message_id;
     if (direct) return extractUuid(direct) || String(direct);
-    const text = `${report.details || ""}\n${report.reported_text || ""}`;
-    const match = text.match(/Message ID:\s*([0-9a-f-]{12,})/i);
+    if (report.report_type !== "message") return "";
+    const { details } = splitChatReportDetails(report.details);
+    const text = `${details}\n${report.reported_text || ""}`;
+    const match = text.match(/(?:^|\n)Message ID:\s*([0-9a-f-]{12,})/i);
     return match ? match[1] : "";
 }
 

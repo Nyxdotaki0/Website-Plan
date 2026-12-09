@@ -6698,6 +6698,7 @@
     <script src="nullverse-credit.js?v=20260820-3" defer></script>
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
     <link rel="stylesheet" href="nullverse-polish.css?v=20261209-ui1">
+    <link rel="stylesheet" href="nullverse-report-ui.css?v=20261209-unified1">
 </head>
 <body data-page="gallery" data-nv-beta-only-user="true" data-nv-active-only="true" data-nv-guest-mode="restricted" data-nv-guest-brand-href="self" data-nv-guest-login-return="true">
 
@@ -10349,6 +10350,7 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
             }
         }
 
+        let galleryReportOpener = null;
         window.openGalleryItemReport = function () {
             if (!currentUser) {
                 alert("Please log in to report this gallery showcase.");
@@ -10366,12 +10368,15 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
                 return;
             }
 
+            galleryReportOpener = document.activeElement;
             fillGalleryReportContext();
             setGalleryReportMessage("");
 
             const detailsBox = document.getElementById("gallery-report-details");
             const submitButton = document.getElementById("gallery-report-submit");
             if (submitButton) submitButton.disabled = false;
+            if (detailsBox) { detailsBox.value = ""; detailsBox.maxLength = 1800; }
+            document.getElementById("gallery-report-reason").selectedIndex = 0;
 
             const modal = document.getElementById("gallery-report-modal");
             if (modal) {
@@ -10379,17 +10384,30 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
                 modal.setAttribute("aria-hidden", "false");
             }
 
-            setTimeout(() => detailsBox?.focus(), 80);
+            modal?.querySelector(".gallery-report-panel")?.scrollTo(0,0);
+            modal?.querySelector(".gallery-report-close")?.focus({preventScroll:true});
         };
 
         window.closeGalleryItemReport = function (event = null) {
             if (event && event.target !== event.currentTarget) return;
+            if (document.getElementById("gallery-report-submit")?.disabled) return;
             const modal = document.getElementById("gallery-report-modal");
             if (modal) {
                 modal.classList.remove("open");
                 modal.setAttribute("aria-hidden", "true");
+                galleryReportOpener?.focus?.({preventScroll:true});
+                galleryReportOpener = null;
             }
         };
+
+        document.getElementById("gallery-report-modal")?.addEventListener("keydown", event => {
+            if (event.key === "Escape") { event.preventDefault(); window.closeGalleryItemReport(); }
+            if (event.key === "Tab") {
+                const controls = [...event.currentTarget.querySelectorAll("button,select,textarea")].filter(el => !el.disabled && el.getClientRects().length);
+                if (event.shiftKey && document.activeElement === controls[0]) { event.preventDefault(); controls.at(-1)?.focus(); }
+                else if (!event.shiftKey && document.activeElement === controls.at(-1)) { event.preventDefault(); controls[0]?.focus(); }
+            }
+        });
 
         window.submitGalleryItemReport = async function () {
             const reason = document.getElementById("gallery-report-reason")?.value || "Other";
@@ -10397,6 +10415,7 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
             const details = detailsBox?.value.trim() || "";
             const submitButton = document.getElementById("gallery-report-submit");
 
+            if (submitButton?.disabled) return;
             if (!currentUser) {
                 setGalleryReportMessage("Please log in before submitting a report.", "error");
                 return;
@@ -10445,35 +10464,28 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
             if (submitButton) submitButton.disabled = true;
             setGalleryReportMessage("Submitting report...", "busy");
 
-            let { error } = await supabase
-                .from("reports")
-                .insert(fullPayload);
-
-            if (error && isMissingReportColumnError(error, "gallery_item_id")) {
-                console.warn("reports.gallery_item_id is unavailable; saving gallery report with ID in details instead.", error.message || error);
-                ({ error } = await supabase
-                    .from("reports")
-                    .insert(basePayload));
-            }
-
-            if (error) {
+            try {
+                let { error } = await supabase.from("reports").insert(fullPayload);
+                if (error && isMissingReportColumnError(error, "gallery_item_id")) ({error} = await supabase.from("reports").insert(basePayload));
+                if (error) throw error;
+            } catch (error) {
                 if (submitButton) submitButton.disabled = false;
-                setGalleryReportMessage(error.message, "error");
+                setGalleryReportMessage(error?.message || "Could not submit report. Please try again.", "error");
                 return;
             }
 
             setGalleryReportMessage("Report submitted. Thank you for helping keep Nullverse safe.", "success");
             setTimeout(() => {
+                if (submitButton) submitButton.disabled = false;
                 closeGalleryItemReport();
                 if (detailsBox) detailsBox.value = "";
-                if (submitButton) submitButton.disabled = false;
                 setGalleryReportMessage("");
             }, 950);
         };
 
         function isMissingReportColumnError(error, columnName) {
             const text = String(error?.message || error || "").toLowerCase();
-            return text.includes(String(columnName || "").toLowerCase()) || text.includes("schema cache") || text.includes("column");
+            return ["PGRST204", "42703"].includes(error?.code) && text.includes(String(columnName || "").toLowerCase());
         }
 
         function buildGalleryReportSnapshot() {
@@ -13618,5 +13630,6 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
     </script>
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
     <script type="module" src="nullverse-legal.js?v=20261209-footer1"></script>
+    <script src="nullverse-reporting.js?v=20261209-unified1" defer></script>
 </body>
 </html>
