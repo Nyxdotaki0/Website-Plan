@@ -15603,8 +15603,8 @@
 
             studioZoom = Math.max(.25, Math.min(2.2, studioZoom + delta));
 
-            studioPanX = focusX - before.x * studioZoom;
-            studioPanY = focusY - before.y * studioZoom;
+            studioPanX = focusX - rect.left - before.x * studioZoom;
+            studioPanY = focusY - rect.top - before.y * studioZoom;
             applyStudioView();
         }
 
@@ -15612,9 +15612,19 @@
             applyStudioView();
         }
 
+        let studioViewFrame = 0;
         function applyStudioView() {
-            const wrap = document.getElementById("studio-canvas-wrap");
-            wrap.style.transform = `translate(${studioPanX}px, ${studioPanY}px) scale(${studioZoom})`;
+            if (studioViewFrame) return;
+            studioViewFrame = requestAnimationFrame(() => {
+                studioViewFrame = 0;
+                const wrap = document.getElementById("studio-canvas-wrap");
+                if (!wrap || !document.getElementById("profile-studio-page")?.classList.contains("open")) return;
+                const zoom = Math.max(.25, Math.min(2.2, Number.isFinite(studioZoom) ? studioZoom : 1));
+                const x = Number.isFinite(studioPanX) ? studioPanX : 0;
+                const y = Number.isFinite(studioPanY) ? studioPanY : 0;
+                const transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+                if (wrap.style.transform !== transform) wrap.style.transform = transform;
+            });
         }
 
         function centerStudioView() {
@@ -27845,7 +27855,22 @@
             return true;
         }
 
+        let studioTouchUpdateFrame = 0;
         function updateStudioTouchPanZoom(event) {
+            if (!studioTouchGestureState) return false;
+            event?.preventDefault?.();
+            event?.stopPropagation?.();
+            event?.stopImmediatePropagation?.();
+            if (!studioTouchUpdateFrame) {
+                studioTouchUpdateFrame = requestAnimationFrame(() => {
+                    studioTouchUpdateFrame = 0;
+                    if (studioTouchGestureState) applyStudioTouchPanZoomNow();
+                });
+            }
+            return true;
+        }
+
+        function applyStudioTouchPanZoomNow(event = null) {
             if (!studioTouchGestureState) {
                 return false;
             }
@@ -27944,6 +27969,8 @@
             const shouldClearTouchPointers = options.clearTouchPointers !== false;
             const stateMode = studioTouchGestureState?.mode || interactionState?.mode;
 
+            if (studioTouchUpdateFrame) cancelAnimationFrame(studioTouchUpdateFrame);
+            studioTouchUpdateFrame = 0;
             studioTouchGestureState = null;
 
             if (["touch-pan-zoom", "touch-object-pinch", "touch-group-pinch"].includes(interactionState?.mode)) {
@@ -27998,6 +28025,14 @@
             const activeMode = interactionState?.mode || "";
             const activeNonGestureInteraction = activeMode && !["touch-pan-zoom", "touch-object-pinch", "touch-group-pinch"].includes(activeMode) && !studioTouchGestureState;
 
+            if (studioTouchUpdateFrame && studioTouchGestureState) {
+                cancelAnimationFrame(studioTouchUpdateFrame);
+                studioTouchUpdateFrame = 0;
+                if (event.type === "pointerup") {
+                    studioTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                    applyStudioTouchPanZoomNow();
+                }
+            }
             studioTouchPointers.delete(event.pointerId);
 
             if (activeNonGestureInteraction) {
@@ -28678,6 +28713,6 @@
         window.moveStudioLayerGroup = moveStudioLayerGroup;
     </script>
     <script type="module" src="nullverse-shell-bootstrap.js?v=2"></script>
-    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
+    <script type="module" src="nullverse-legal.js?v=20261209-footer1"></script>
 </body>
 </html>
