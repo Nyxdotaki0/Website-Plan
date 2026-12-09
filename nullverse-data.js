@@ -90,6 +90,7 @@ async function hydrateWorldCardCredits(rows = []) {
 }
 
 export async function fetchGalleryFeed(mode = "trending", limit = 12, offset = 0, options = {}) {
+    const resultPage = (items, rawCount) => options.pageMetadata ? { items, rawCount } : items;
     const access = await getNullverseAccessContext();
     const guest = Boolean(access?.isGuest);
 
@@ -104,7 +105,7 @@ export async function fetchGalleryFeed(mode = "trending", limit = 12, offset = 0
 
         if (!rpc.error) {
             const accessible = await filterAccessibleCreatorItems(rpc.data || []);
-            return hydrateGalleryPreviewMedia(await applyCurrentGuestSafety(accessible));
+            return resultPage(await hydrateGalleryPreviewMedia(await applyCurrentGuestSafety(accessible)), (rpc.data || []).length);
         }
         console.warn("nv_gallery_feed unavailable, using direct query:", rpc.error.message);
     }
@@ -115,6 +116,7 @@ export async function fetchGalleryFeed(mode = "trending", limit = 12, offset = 0
         .eq("visibility", "public")
         .in("moderation_status", ["approved", "visible"])
         .order("updated_at", { ascending: false })
+        .order("id", { ascending: true })
         .range(offset, offset + limit - 1);
 
     if (options.search) {
@@ -127,7 +129,7 @@ export async function fetchGalleryFeed(mode = "trending", limit = 12, offset = 0
     if (error) throw error;
     const attached = await attachProfiles(data || [], "owner_id");
     const accessible = await filterAccessibleCreatorItems(attached, "owner_id");
-    return hydrateGalleryPreviewMedia(await applyCurrentGuestSafety(accessible));
+    return resultPage(await hydrateGalleryPreviewMedia(await applyCurrentGuestSafety(accessible)), (data || []).length);
 }
 
 async function hydrateGalleryPreviewMedia(rows = []) {

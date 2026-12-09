@@ -14,9 +14,10 @@
     <link rel="stylesheet" href="theme.css?v=25">
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
     <link rel="stylesheet" href="chat.css?v=20261207-chat-polish1">
-    <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
+    <link rel="stylesheet" href="nullverse-moderation.css?v=20261209-unified1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
-    <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
+    <link rel="stylesheet" href="nullverse-polish.css?v=20261209-ui1">
+    <link rel="stylesheet" href="nullverse-report-ui.css?v=20261209-unified1">
 </head>
 
 <body data-page="messages" data-nv-beta-only-user="true" data-nv-active-only="true">
@@ -173,6 +174,7 @@
     <script type="module">
         import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
         import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
+        import { buildChatReportContext, packChatReportDetails } from "./nullverse-report-context.js?v=20261209-unified1";
         import { createNotification } from "./notifications.js";
         import { setupNotificationBadge } from "./notificationBadge.js";
         import { setupMessageBadge } from "./messageBadge.js";
@@ -1143,59 +1145,54 @@
 
         function openMessageReport(messageId) {
             const message = loadedMessages.get(String(messageId));
-            if (!message || message.deleted_at) return;
-
+            if (!message || message.deleted_at || message.sender_id === currentUser.id) return;
+            const author = otherUser?.display_name || otherUser?.username || "Other participant";
+            const context = buildChatReportContext(loadedMessages.values(), message, currentUser.id, author);
             pendingReport = {
                 messageId: message.id,
                 senderId: message.sender_id,
-                reportedText: message.body || "[Image message]"
+                reportedText: message.body || "[Image message]",
+                context
             };
-
+            window.NullverseReporting?.setContext(author, pendingReport.reportedText,
+                context.entries.length ? `${context.entries.length} preceding message${context.entries.length === 1 ? "" : "s"} will be included for context. Only recent messages already loaded in this conversation are included; attachment files are not copied.` : "No preceding messages are currently loaded. Only the selected message will be included.");
             document.getElementById("report-details").value = "";
             reportModal.classList.add("open");
             document.body.style.overflow = "hidden";
-            document.getElementById("report-reason").focus();
         }
 
         function closeReportModal() {
+            if (document.getElementById("submit-report-btn").disabled) return;
             reportModal.classList.remove("open");
             pendingReport = null;
             restoreBodyScrollIfPossible();
         }
 
         async function submitMessageReport() {
-            if (!pendingReport) return;
-
+            const report = pendingReport;
             const submitButton = document.getElementById("submit-report-btn");
+            if (!report || submitButton.disabled) return;
             const reason = document.getElementById("report-reason").value;
             const details = document.getElementById("report-details").value.trim();
-            const reportDetails = [details, `Message ID: ${pendingReport.messageId}`].filter(Boolean).join("\n\n");
-
+            const reportDetails = packChatReportDetails(report.messageId, details, report.context);
             submitButton.disabled = true;
-            submitButton.textContent = "Submitting...";
-
-            const { error } = await supabase
-                .from("reports")
-                .insert({
+            try {
+                const { error } = await supabase.from("reports").insert({
                     reporter_id: currentUser.id,
-                    reported_user_id: pendingReport.senderId,
+                    reported_user_id: report.senderId,
                     report_type: "message",
                     reason,
                     details: reportDetails,
-                    reported_text: pendingReport.reportedText,
+                    reported_text: report.reportedText,
                     status: "open"
                 });
-
-            submitButton.disabled = false;
-            submitButton.textContent = "Submit Report";
-
-            if (error) {
-                alert(error.message);
-                return;
-            }
-
-            closeReportModal();
-            alert("Report submitted.");
+                if (error) throw error;
+                submitButton.disabled = false;
+                closeReportModal();
+                window.NullverseReporting?.toast("Report submitted. Thank you for helping keep Nullverse safe.");
+            } catch (error) {
+                window.NullverseReporting?.error(error?.message || "Could not submit report. Please try again.");
+            } finally { submitButton.disabled = false; }
         }
 
         function openImageLightbox(imageUrl) {
@@ -1284,7 +1281,7 @@
     </script>
 
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
-    <script src="nullverse-reporting.js?v=20260907-phaseb1" defer></script>
-    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
+    <script src="nullverse-reporting.js?v=20261209-unified1" defer></script>
+    <script type="module" src="nullverse-legal.js?v=20261209-footer1"></script>
 </body>
 </html>

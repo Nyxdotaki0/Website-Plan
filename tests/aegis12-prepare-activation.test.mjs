@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {makeSql,verifyBytes} from '../scripts/aegis12-prepare-activation.mjs';
+const uid=n=>`12345678-1234-1234-1234-${String(n).padStart(12,'0')}`;
+const prefix='https://baaygzddafopihtxyyjq.supabase.co/storage/v1/object/public/';
+const sample=()=>Array.from({length:63},(_,i)=>{const owner=uid(i+1),gallery=i<31,bucket=gallery?'creator-gallery':'avatars',sourcePath=owner+'/test.png',target=owner+(gallery?'/':'/profile/')+uid(i+100)+'.png';return {kind:gallery?'gallery':'profile',owner,rowId:owner,field:gallery?'image_url':'avatar_url',bucket,sourcePath,source:prefix+bucket+'/'+sourcePath,target,reference:gallery?'/aegis-media/'+target:'/aegis-media/profile/'+target.replace('/profile/','/'),ext:'png',scope:'root',locked:false,access:'normal-creator-access'};});
+test('activation SQL only changes reviewed primary columns and checks permissions',()=>{const s=makeSql(sample());assert.match(s.rehearse,/^begin;/);assert.match(s.rehearse,/rollback;\s*$/);assert.doesNotMatch(s.activate,/\b(delete|truncate|drop)\b/i);assert.match(s.activate,/aegis_artwork_pilot_access\(path,null::uuid\)/);assert.match(s.activate,/aegis_profile_media_access\(path,owner_id_value\)/);assert.match(s.activate,/gallery_total<>31 or profile_total<>32/);assert.match(s.verify,/as activated/);});
+test('rejects changed count, duplicate fields, unreviewed scope and noncanonical references',()=>{const a=sample();assert.throws(()=>makeSql(a.slice(1)));assert.throws(()=>makeSql([a[1],...a.slice(1)]));for(const patch of [{access:'owner-only'},{reference:'/aegis-media/fake'},{source:'https://example.com/test.png'},{field:'banner_url'}])assert.throws(()=>makeSql([{...a[0],...patch},...a.slice(1)]));});
+test('checks both copies, length and actual file type',()=>{const b=Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0]),j={ext:'png',size:b.length,sha256:createHash('sha256').update(b).digest('hex')};assert.doesNotThrow(()=>verifyBytes(j,b,b));assert.throws(()=>verifyBytes(j,b,Buffer.alloc(12)));assert.throws(()=>verifyBytes({...j,ext:'webp'},b,b));});

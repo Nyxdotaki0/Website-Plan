@@ -8292,7 +8292,7 @@
     <script defer src="placement-studio-mobile.js?v=3"></script>
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
     <link rel="stylesheet" href="legal-trust.css?v=20260915-1">
-    <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
+    <link rel="stylesheet" href="nullverse-polish.css?v=20261209-ui1">
 </head>
 <body data-page="settings" data-nv-beta-only-user="true" data-nv-active-only="true">
     <div class="nullverse-stars"></div>
@@ -8411,12 +8411,13 @@
                         </div>
                     </div>
 
-                    <div id="aegis-profile-live-option" hidden>
-                        <label><input id="aegis-profile-live-upload" type="checkbox" checked> Protect new avatar and banner uploads with Aegis</label>
-                        <p>PNG, JPEG or WebP up to 12 MB. Existing images are not migrated automatically.</p>
+                    <div id="aegis-profile-live-option" class="nv-aegis-card" hidden>
+                        <div class="nv-aegis-heading"><span class="nv-aegis-mark" aria-hidden="true">◈</span><div><span class="nv-dialog-kicker">AEGIS / Creator protection</span><h3>Protect profile images</h3><p>Protected delivery makes automated bulk collection harder.</p></div></div>
+                        <label class="nv-aegis-choice"><input id="aegis-profile-live-upload" type="checkbox" checked><span><strong>Protect new avatar and banner uploads</strong><small>PNG, JPEG or WebP up to 12 MB. Existing images are not migrated automatically.</small></span></label>
+                        <details class="nv-aegis-details"><summary>What does this protect?</summary><p>AEGIS helps restrict automated collection. It does not prevent screenshots or every way someone can copy a visible image. Your existing profile visibility settings still apply.</p></details>
                     </div>
-                    <div id="aegis-profile-test-panel" hidden style="margin:16px 0;padding:14px;border:1px solid currentColor;border-radius:10px;">
-                        <h3>Aegis — Private Profile Media Test</h3>
+                    <div id="aegis-profile-test-panel" class="nv-aegis-card" hidden>
+                        <h3>AEGIS / Preview-only upload diagnostic</h3>
                         <p>Preview only. Use a disposable image you own. This uploads a private copy without changing your avatar, banner or public profile.</p>
                         <input id="aegis-profile-test-file" type="file" accept="image/png,image/jpeg,image/webp">
                         <button id="aegis-profile-test-button" type="button">Test Protected Upload</button>
@@ -15602,8 +15603,8 @@
 
             studioZoom = Math.max(.25, Math.min(2.2, studioZoom + delta));
 
-            studioPanX = focusX - before.x * studioZoom;
-            studioPanY = focusY - before.y * studioZoom;
+            studioPanX = focusX - rect.left - before.x * studioZoom;
+            studioPanY = focusY - rect.top - before.y * studioZoom;
             applyStudioView();
         }
 
@@ -15611,9 +15612,19 @@
             applyStudioView();
         }
 
+        let studioViewFrame = 0;
         function applyStudioView() {
-            const wrap = document.getElementById("studio-canvas-wrap");
-            wrap.style.transform = `translate(${studioPanX}px, ${studioPanY}px) scale(${studioZoom})`;
+            if (studioViewFrame) return;
+            studioViewFrame = requestAnimationFrame(() => {
+                studioViewFrame = 0;
+                const wrap = document.getElementById("studio-canvas-wrap");
+                if (!wrap || !document.getElementById("profile-studio-page")?.classList.contains("open")) return;
+                const zoom = Math.max(.25, Math.min(2.2, Number.isFinite(studioZoom) ? studioZoom : 1));
+                const x = Number.isFinite(studioPanX) ? studioPanX : 0;
+                const y = Number.isFinite(studioPanY) ? studioPanY : 0;
+                const transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+                if (wrap.style.transform !== transform) wrap.style.transform = transform;
+            });
         }
 
         function centerStudioView() {
@@ -27844,7 +27855,22 @@
             return true;
         }
 
+        let studioTouchUpdateFrame = 0;
         function updateStudioTouchPanZoom(event) {
+            if (!studioTouchGestureState) return false;
+            event?.preventDefault?.();
+            event?.stopPropagation?.();
+            event?.stopImmediatePropagation?.();
+            if (!studioTouchUpdateFrame) {
+                studioTouchUpdateFrame = requestAnimationFrame(() => {
+                    studioTouchUpdateFrame = 0;
+                    if (studioTouchGestureState) applyStudioTouchPanZoomNow();
+                });
+            }
+            return true;
+        }
+
+        function applyStudioTouchPanZoomNow(event = null) {
             if (!studioTouchGestureState) {
                 return false;
             }
@@ -27943,6 +27969,8 @@
             const shouldClearTouchPointers = options.clearTouchPointers !== false;
             const stateMode = studioTouchGestureState?.mode || interactionState?.mode;
 
+            if (studioTouchUpdateFrame) cancelAnimationFrame(studioTouchUpdateFrame);
+            studioTouchUpdateFrame = 0;
             studioTouchGestureState = null;
 
             if (["touch-pan-zoom", "touch-object-pinch", "touch-group-pinch"].includes(interactionState?.mode)) {
@@ -27997,6 +28025,14 @@
             const activeMode = interactionState?.mode || "";
             const activeNonGestureInteraction = activeMode && !["touch-pan-zoom", "touch-object-pinch", "touch-group-pinch"].includes(activeMode) && !studioTouchGestureState;
 
+            if (studioTouchUpdateFrame && studioTouchGestureState) {
+                cancelAnimationFrame(studioTouchUpdateFrame);
+                studioTouchUpdateFrame = 0;
+                if (event.type === "pointerup") {
+                    studioTouchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+                    applyStudioTouchPanZoomNow();
+                }
+            }
             studioTouchPointers.delete(event.pointerId);
 
             if (activeNonGestureInteraction) {
@@ -28677,6 +28713,6 @@
         window.moveStudioLayerGroup = moveStudioLayerGroup;
     </script>
     <script type="module" src="nullverse-shell-bootstrap.js?v=2"></script>
-    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
+    <script type="module" src="nullverse-legal.js?v=20261209-footer1"></script>
 </body>
 </html>

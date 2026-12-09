@@ -10,7 +10,7 @@ import {
     renderGalleryCard,
     renderSkeletonCards
 } from "./nullverse-content-cards.js?v=20260907-phaseb1";
-import { fetchDiscoverCreators, fetchGalleryFeed, loadViewerContext } from "./nullverse-data.js?v=20260821-fix2";
+import { fetchDiscoverCreators, fetchGalleryFeed, loadViewerContext } from "./nullverse-data.js?v=20261209-polish2";
 
 let currentUser = null;
 let viewer = null;
@@ -97,7 +97,10 @@ const state = {
     loading: false,
     finished: false,
     loaded: 0,
-    searchTimer: null
+    searchTimer: null,
+    generation: 0,
+    resetPending: false,
+    seen: new Set()
 };
 
 const revealedWarningItemIds = new Set();
@@ -243,86 +246,77 @@ function rememberRandomGalleryOwner(ownerId) {
 }
 
 async function resetGallery() {
+    state.generation += 1;
+    state.resetPending = true;
     state.offset = 0;
     state.loaded = 0;
     state.finished = false;
+    state.seen.clear();
     document.getElementById("gallery-results").innerHTML = renderSkeletonCards(10);
-    await loadMore(true);
+    if (!state.loading) await loadMore(true);
 }
 
 async function loadMore(replace = false) {
     if (state.loading || state.finished) return;
     state.loading = true;
+    state.resetPending = false;
     state.loadError = false;
+    const generation = state.generation;
+    const query = { sort: state.sort, search: state.search, ageRating: state.ageRating, proofType: state.proofType };
     const button = document.getElementById("gallery-load-more");
+    const container = document.getElementById("gallery-results");
     button.disabled = true;
     button.textContent = "Loading...";
-
     try {
-        let rawItems = [];
         let visibleCards = [];
-        let attempts = 0;
         let reachedEnd = false;
-
-        // Safe Mode can remove an entire result batch. Keep advancing until we
-        // find allowed cards or reach the end so safe content later in the feed
-        // is not incorrectly replaced by an empty state.
-        while (!visibleCards.length && !reachedEnd && attempts < 6) {
-            rawItems = await withGalleryRetry(() => fetchGalleryFeed(state.sort, state.pageSize, state.offset, {
-                search: state.search,
-                ageRating: state.ageRating
+        let offset = state.offset;
+        const added = new Set();
+        for (let attempts = 0; !visibleCards.length && !reachedEnd && attempts < 6; attempts++) {
+            const page = await withGalleryRetry(() => fetchGalleryFeed(query.sort, state.pageSize, offset, {
+                search: query.search, ageRating: query.ageRating, pageMetadata: true
             }));
-
-            state.offset += rawItems.length;
-            reachedEnd = rawItems.length < state.pageSize;
-
-            let items = rawItems.filter(item => !viewer.blockedUserIds.includes(item.owner_id));
-            if (state.proofType) items = items.filter(item => item.proof_type === state.proofType);
-
-            visibleCards = items
-                .map(item => renderGalleryCard(item, {
-                    safety: getGallerySafetyDecision(item),
-                    galleryDestination: "creator",
-                    showGalleryActions: true,
-                    requireWarningConfirmation: true,
-                    warningRevealed: revealedWarningItemIds.has(String(item.id || "")),
+            if (generation !== state.generation) return;
+            offset += page.rawCount;
+            reachedEnd = page.rawCount < state.pageSize;
+            for (const item of page.items) {
+                const id = String(item.id || "");
+                if (!id || state.seen.has(id) || added.has(id) || viewer.blockedUserIds.includes(item.owner_id)) continue;
+                if (query.proofType && item.proof_type !== query.proofType) continue;
+                const card = renderGalleryCard(item, {
+                    safety: getGallerySafetyDecision(item), galleryDestination: "creator", showGalleryActions: true,
+                    requireWarningConfirmation: true, warningRevealed: revealedWarningItemIds.has(id),
                     viewerRole: viewer.profile?.role_name || viewer.profile?.role || "creator",
                     viewerStatus: viewer.profile?.account_status || "active"
-                }))
-                .filter(Boolean);
-
-            attempts += 1;
-            if (!rawItems.length) reachedEnd = true;
-        }
-
-        const html = visibleCards.join("");
-        const container = document.getElementById("gallery-results");
-        if (replace) container.innerHTML = "";
-
-        if (!html && state.loaded === 0) {
-            container.innerHTML = renderEmptyCard("No matching gallery items", "No artwork matches your search, filters, and Content Experience settings.");
-        } else if (html) {
-            if (state.loaded === 0 && container.querySelector(".nv-empty-card")) {
-                container.innerHTML = "";
+                });
+                if (card) { added.add(id); visibleCards.push(card); }
             }
-            container.insertAdjacentHTML("beforeend", html);
-            state.loaded += visibleCards.length;
         }
-
+        state.offset = offset;
+        for (const id of added) state.seen.add(id);
+        if (replace || state.loaded === 0) container.innerHTML = "";
+        if (visibleCards.length) {
+            container.insertAdjacentHTML("beforeend", visibleCards.join(""));
+            state.loaded += visibleCards.length;
+        } else if (!state.loaded) {
+            container.innerHTML = renderEmptyCard(reachedEnd ? "No matching gallery items" : "More artwork may be available", reachedEnd ? "No artwork matches your search, filters, and Content Experience settings." : "Select Load More to continue searching.");
+        }
         state.finished = reachedEnd;
-
         bindCardInteractions(container);
         bindGalleryWarningGates(container);
-        document.getElementById("gallery-count").textContent = state.finished ? `${state.loaded} visible items` : `${state.loaded}+ items`;
+        document.getElementById("gallery-count").textContent = reachedEnd ? `${state.loaded} visible items` : `${state.loaded}+ items`;
     } catch (error) {
+        if (generation !== state.generation) return;
         console.warn("Gallery request failed after retries:", error);
-        document.getElementById("gallery-results").innerHTML = renderEmptyCard("Gallery connection interrupted", "Nullverse could not finish this request. Tap Try Again instead of refreshing the whole site.");
-        state.finished = false;
+        if (!state.loaded) container.innerHTML = renderEmptyCard("Gallery connection interrupted", "Tap Try Again to continue.");
         state.loadError = true;
     } finally {
         state.loading = false;
-        button.disabled = state.finished;
-        button.textContent = state.loadError ? "Try Again" : (state.finished ? "No more artwork" : "Load More");
+        if (state.resetPending) { void loadMore(true); }
+        else {
+            button.disabled = state.finished;
+            button.textContent = state.loadError ? "Try Again" : (state.finished ? "No more artwork" : "Load More");
+        }
     }
 }
 

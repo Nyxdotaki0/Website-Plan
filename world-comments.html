@@ -211,9 +211,10 @@
             line-height: 1;
         }
     </style>
-    <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
+    <link rel="stylesheet" href="nullverse-moderation.css?v=20261209-unified1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
-    <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
+    <link rel="stylesheet" href="nullverse-polish.css?v=20261209-ui1">
+    <link rel="stylesheet" href="nullverse-report-ui.css?v=20261209-unified1">
 </head>
 
 <body>
@@ -511,6 +512,7 @@
             commentText
         ) {
 
+            window.NullverseReporting?.setContext("Reported comment", commentText);
             pendingCommentReport = {
                 commentId,
                 userId,
@@ -524,43 +526,50 @@
         };
 
         async function submitCommentReport() {
+            const reportSubmit = document.getElementById("submit-report-btn");
+            if (reportSubmit.disabled) return;
+            reportSubmit.disabled = true;
+            try {
 
-            if (!pendingCommentReport) return;
+                if (!pendingCommentReport) return;
 
-            const reason =
-                document.getElementById("report-reason").value;
+                const reason =
+                    document.getElementById("report-reason").value;
 
-            const details =
-                document.getElementById("report-details")
-                    .value
-                    .trim();
+                const details =
+                    document.getElementById("report-details")
+                        .value
+                        .trim();
 
-            const { error } = await supabase
-                .from("reports")
-                .insert({
-                    reporter_id: currentUser.id,
-                    reported_user_id: pendingCommentReport.userId,
-                    world_id: worldId,
-                    comment_id: pendingCommentReport.commentId,
-                    report_type: "world_comment",
-                    reason,
-                    details,
-                    reported_text:
-                        pendingCommentReport.commentText,
-                    status: "open"
-                });
+                const { error } = await supabase
+                    .from("reports")
+                    .insert({
+                        reporter_id: currentUser.id,
+                        reported_user_id: pendingCommentReport.userId,
+                        world_id: worldId,
+                        comment_id: pendingCommentReport.commentId,
+                        report_type: "world_comment",
+                        reason,
+                        details,
+                        reported_text:
+                            pendingCommentReport.commentText,
+                        status: "open"
+                    });
 
-            if (error) {
-                alert(error.message);
-                return;
-            }
+                if (error) {
+                    window.NullverseReporting?.error(error.message);
+                    return;
+                }
 
-            pendingCommentReport = null;
+                pendingCommentReport = null;
 
-            document.getElementById("report-modal").style.display =
-                "none";
+                document.getElementById("report-modal").style.display =
+                    "none";
 
-            alert("Report submitted.");
+                window.NullverseReporting?.toast("Report submitted. Thank you for helping keep Nullverse safe.");
+            } catch (error) {
+                window.NullverseReporting?.error(error?.message || "Could not submit report. Please try again.");
+            } finally { reportSubmit.disabled = false; }
         }
 
         window.submitComment = async function () {
@@ -670,7 +679,7 @@
         };
     </script>
 
-    <script src="nullverse-reporting.js?v=20260907-phaseb1" defer></script>
-    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
+    <script src="nullverse-reporting.js?v=20261209-unified1" defer></script>
+    <script type="module" src="nullverse-legal.js?v=20261209-footer1"></script>
 </body>
 </html>

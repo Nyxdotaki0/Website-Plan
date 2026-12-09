@@ -1030,10 +1030,11 @@
     <script type="module" src="creator-privacy-guard.js?v=4" onerror="window.__nvCreatorPrivacyScriptFailed && window.__nvCreatorPrivacyScriptFailed()"></script>
     <link rel="stylesheet" href="nullverse-credit.css?v=20260820-3">
     <script src="nullverse-credit.js?v=20260820-3" defer></script>
-    <link rel="stylesheet" href="nullverse-moderation.css?v=20260827-1">
+    <link rel="stylesheet" href="nullverse-moderation.css?v=20261209-unified1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
     <link rel="stylesheet" href="legal-trust.css?v=20260915-1">
-    <link rel="stylesheet" href="nullverse-polish.css?v=20260915-1">
+    <link rel="stylesheet" href="nullverse-polish.css?v=20261209-ui1">
+    <link rel="stylesheet" href="nullverse-report-ui.css?v=20261209-unified1">
 </head>
 
 <body data-page="world" data-nv-beta-only-user="true" data-nv-active-only="true">
@@ -5009,36 +5010,43 @@
         };
 
         async function submitWorldReport() {
+            const reportSubmit = document.getElementById("submit-report-btn");
+            if (reportSubmit.disabled) return;
+            reportSubmit.disabled = true;
+            try {
 
-            if (!currentWorld) return;
+                if (!currentWorld) return;
 
-            const reason =
-                document.getElementById("report-reason").value;
+                const reason =
+                    document.getElementById("report-reason").value;
 
-            const details =
-                document.getElementById("report-details").value.trim();
+                const details =
+                    document.getElementById("report-details").value.trim();
 
-            const { error } = await supabase
-                .from("reports")
-                .insert({
-                    reporter_id: currentUser.id,
-                    reported_user_id: currentWorld.owner_id,
-                    world_id: currentWorld.id,
-                    report_type: "world",
-                    reason,
-                    details,
-                    status: "open"
-                });
+                const { error } = await supabase
+                    .from("reports")
+                    .insert({
+                        reporter_id: currentUser.id,
+                        reported_user_id: currentWorld.owner_id,
+                        world_id: currentWorld.id,
+                        report_type: "world",
+                        reason,
+                        details,
+                        status: "open"
+                    });
 
-            if (error) {
-                alert(error.message);
-                return;
-            }
+                if (error) {
+                    window.NullverseReporting?.error(error.message);
+                    return;
+                }
 
-            document.getElementById("report-modal").style.display =
-                "none";
+                document.getElementById("report-modal").style.display =
+                    "none";
 
-            alert("Report submitted.");
+                window.NullverseReporting?.toast("Report submitted. Thank you for helping keep Nullverse safe.");
+            } catch (error) {
+                window.NullverseReporting?.error(error?.message || "Could not submit report. Please try again.");
+            } finally { reportSubmit.disabled = false; }
         }
 
         function setupReportSystem() {
@@ -5058,6 +5066,7 @@
             if (!reportBtn) return;
 
             reportBtn.addEventListener("click", () => {
+                window.NullverseReporting?.setContext(currentWorld?.title || "World", currentWorld?.summary || "");
                 modal.style.display = "flex";
             });
 
@@ -5079,7 +5088,7 @@
     </script>
 
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
-    <script src="nullverse-reporting.js?v=20260907-phaseb1" defer></script>
-    <script type="module" src="nullverse-legal.js?v=20260907-1"></script>
+    <script src="nullverse-reporting.js?v=20261209-unified1" defer></script>
+    <script type="module" src="nullverse-legal.js?v=20261209-footer1"></script>
 </body>
 </html>

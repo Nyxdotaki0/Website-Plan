@@ -31,16 +31,16 @@
             return option;
         }));
         const match = [...select.options].find(option => option.value.toLowerCase() === current || option.textContent.toLowerCase().includes(current));
-        if (match) select.value = match.value;
+        if (match && current) select.value = match.value;
         select.dataset.nvReasonsPhaseB = "true";
     }
 
     function addEvidenceControl(panel, details) {
         if (!panel || panel.querySelector(".nv-report-evidence")) return;
-        const wrap = document.createElement("div");
+        const wrap = document.createElement("details");
         wrap.className = "nv-report-evidence";
         wrap.innerHTML = `
-            <label for="nv-report-evidence-files">Evidence (optional)</label>
+            <summary>Attach evidence (optional)</summary><label class="nv-report-file-label" for="nv-report-evidence-files" hidden>Evidence files</label>
             <input id="nv-report-evidence-files" type="file" multiple accept="image/*,.pdf,.txt,.log">
             <small>Up to 3 files, 10 MB each. Evidence is stored privately and referenced in the report. Do not upload passwords, authentication codes, full payment-card numbers, or unrelated sensitive data.</small>`;
         details.after(wrap);
@@ -48,7 +48,8 @@
 
     async function uploadEvidenceIfNeeded(panel, details, submit) {
         const input = panel.querySelector("#nv-report-evidence-files");
-        const files = [...(input?.files || [])].slice(0, 3);
+        const files = [...(input?.files || [])];
+        if (files.length > 3) return {ok:false,message:"Choose no more than 3 evidence files."};
         if (!files.length) return { ok: true, token: null };
 
         const { supabase } = await import("./supabaseClient.js?v=20261209-aegis12");
@@ -82,7 +83,7 @@
             if (recordError) throw recordError;
 
             const suffix = `Evidence reference: ${token}`;
-            details.value = [text(details.value), suffix].filter(Boolean).join("\n\n").slice(0, MAX_DETAILS);
+            details.value = [text(details.value).slice(0, MAX_DETAILS - suffix.length - 2), suffix].filter(Boolean).join("\n\n");
             input.value = "";
             return { ok: true, token };
         } catch (error) {
@@ -96,140 +97,148 @@
         }
     }
 
+    let nextContext = null;
+    function setContext(title, snapshot = "", hint = "") {
+        nextContext = {title: text(title), snapshot: text(snapshot), hint: text(hint)};
+    }
+    function node(tag, className, value) {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (value) el.textContent = value;
+        return el;
+    }
     function enhanceReportModal() {
         const modal = document.getElementById("report-modal");
         if (!modal || modal.dataset.nvReportingEnhanced === "true") return;
-
         const panel = modal.firstElementChild;
-        if (!panel) return;
-        const isChatModal = modal.classList.contains("chat-modal-backdrop");
-
+        const heading = panel?.querySelector("h2, h1, h3");
+        const reason = panel?.querySelector("#report-reason");
+        const details = panel?.querySelector("#report-details");
+        const submit = panel?.querySelector("#submit-report-btn");
+        const close = panel?.querySelector("#close-report-secondary, #close-report-btn");
+        const chat = modal.classList.contains("chat-modal-backdrop");
+        if (!panel || !heading || !reason || !details || !submit || !close) return;
+        const originalClose = panel.querySelector("#close-report-btn");
+        const cancel = panel.querySelector("#close-report-secondary") || close;
         modal.dataset.nvReportingEnhanced = "true";
-        if (!isChatModal) {
-            modal.classList.add("nv-report-overlay");
-            panel.classList.add("nv-report-panel");
+        modal.classList.add("nv-report-overlay");
+        panel.classList.add("nv-report-panel");
+        // Move the actual controls rather than cloning them; existing listeners and IDs stay intact.
+        modal.setAttribute("role", "dialog");
+        modal.setAttribute("aria-modal", "true");
+        if (!heading.id) heading.id = "nv-report-heading";
+        modal.setAttribute("aria-labelledby", heading.id);
+        const head = node("header", "nv-report-head");
+        const titleBox = node("div");
+        const intro = node("p", "nv-report-intro");
+        titleBox.append(node("span", "nv-report-kicker", "Safety Report"), heading, intro);
+        const x = chat && originalClose !== cancel ? originalClose : node("button", "nv-report-x", "×");
+        x.classList.add("nv-report-x");
+        x.type = "button"; x.setAttribute("aria-label", "Close report");
+        if (x !== originalClose) x.addEventListener("click", () => { if (!submit.disabled) cancel.click(); });
+        head.append(titleBox, x);
+        const body = node("div", "nv-report-body");
+        const target = node("section", "nv-report-target");
+        target.setAttribute("aria-label", "Reported content");
+        const targetTitle = node("strong"), targetText = node("p"), hint = node("p", "nv-report-context-hint");
+        target.append(targetTitle, targetText); target.hidden = true; hint.hidden = true;
+        body.append(target, hint);
+        function field(control, title, helper) {
+            const wrap = node("div", "nv-report-field");
+            const label = node("label", "", title); label.htmlFor = control.id;
+            label.append(node("small", "", helper)); wrap.append(label, control); body.append(wrap);
         }
-
-        const heading = panel.querySelector("h1, h2, h3");
-        if (heading && !panel.querySelector(".nv-report-kicker") && !isChatModal) {
-            const kicker = document.createElement("p");
-            kicker.className = "nv-report-kicker";
-            kicker.textContent = "Community Safety";
-            heading.before(kicker);
-
-            const intro = document.createElement("p");
-            intro.className = "nv-report-intro";
-            intro.textContent = "Tell the moderation team what needs review. Include enough context for staff to understand the issue without guessing.";
-            heading.after(intro);
-        }
-
-        const reason = panel.querySelector("#report-reason");
-        const details = panel.querySelector("#report-details");
-        const submit = panel.querySelector("#submit-report-btn");
-        const close = panel.querySelector("#close-report-btn, #close-report-secondary");
         populateReasons(reason);
-
-        if (reason && !panel.querySelector('label[for="report-reason"]')) {
-            const label = document.createElement("label");
-            label.className = "nv-report-field-label";
-            label.htmlFor = "report-reason";
-            label.textContent = "Reason";
-            reason.before(label);
-        }
-
-        if (details) {
-            details.maxLength = MAX_DETAILS;
-            if (!panel.querySelector('label[for="report-details"]')) {
-                const label = document.createElement("label");
-                label.className = "nv-report-field-label";
-                label.htmlFor = "report-details";
-                label.textContent = "What should moderators know?";
-                details.before(label);
+        details.maxLength = MAX_DETAILS;
+        details.rows = 4;
+        details.placeholder = "What should moderators know? Include where the issue appears and why it needs review.";
+        field(reason, "Reason", "Choose the closest match");
+        field(details, "Additional details", "Required");
+        addEvidenceControl(body, body.lastElementChild);
+        const meta = node("div", "nv-report-meta-row");
+        meta.append(node("span", "", "Only authorized moderation staff can review your report."));
+        const counter = node("span", "nv-report-counter"); meta.append(counter); body.append(meta);
+        const updateCounter = () => { counter.textContent = `${details.value.length} / ${MAX_DETAILS}`; };
+        details.addEventListener("input", updateCounter);
+        const warning = node("div", "nv-report-assurance");
+        const shield = node("span", "", "🛡️"); shield.setAttribute("aria-hidden", "true");
+        warning.append(shield, node("span", "", "False or abusive reports can slow down moderation. Use this when something genuinely needs Nullverse staff to review it."));
+        body.append(warning);
+        const actions = node("div", "nv-report-action-row");
+        submit.type = cancel.type = "button";
+        actions.append(submit, cancel); body.append(actions);
+        const feedback = node("p", "nv-report-feedback"); feedback.setAttribute("role", "status"); feedback.setAttribute("aria-live", "polite"); body.append(feedback);
+        panel.replaceChildren(head, body);
+        const clearFeedback = () => { feedback.textContent = ""; feedback.className = "nv-report-feedback"; };
+        const active = () => chat ? modal.classList.contains("open") : getComputedStyle(modal).display !== "none" && getComputedStyle(modal).visibility !== "hidden";
+        let wasOpen = false, opener = null, previousOverflow = "";
+        const input = body.querySelector("#nv-report-evidence-files");
+        function sync() {
+            const opened = active();
+            if (opened === wasOpen) return;
+            wasOpen = opened;
+            modal.setAttribute("aria-hidden", String(!opened));
+            if (opened) {
+                opener = document.activeElement;
+                previousOverflow = document.body.style.overflow;
+                if (!chat) document.body.style.overflow = "hidden";
+                const context = nextContext; nextContext = null;
+                const name = heading.textContent.replace(/^report\s*/i, "").toLowerCase() || "content";
+                intro.textContent = chat ? "Send this message and the recent lead-up to Nullverse staff for review." : `Send this ${name === "user" ? "profile" : name} to Nullverse staff for review. Include enough context for staff to understand the issue.`;
+                targetTitle.textContent = context?.title || ""; targetText.textContent = context?.snapshot || "";
+                target.hidden = !context?.title && !context?.snapshot; targetText.hidden = !context?.snapshot;
+                hint.textContent = context?.hint || ""; hint.hidden = !context?.hint;
+                clearFeedback(); details.value = ""; if (input) input.value = "";
+                body.querySelector(".nv-report-evidence")?.removeAttribute("open");
+                reason.selectedIndex = 0; updateCounter(); panel.scrollTop = 0;
+                requestAnimationFrame(() => { if (active() && !modal.contains(document.activeElement)) x.focus({preventScroll:true}); });
+            } else {
+                if (!chat) document.body.style.overflow = previousOverflow;
+                targetTitle.textContent = targetText.textContent = hint.textContent = "";
+                if (input) input.value = "";
+                if (opener?.isConnected && !modal.contains(opener)) opener.focus({preventScroll:true});
+                opener = null;
             }
-            details.placeholder = "Briefly explain what happened, where the issue appears, and why it should be reviewed...";
-            addEvidenceControl(panel, details);
-
-            if (!panel.querySelector(".nv-report-meta-row")) {
-                const meta = document.createElement("div");
-                meta.className = "nv-report-meta-row";
-                meta.innerHTML = `<span class="nv-report-privacy">Your report goes to Nullverse moderation. The reported user does not receive your identity.</span><span class="nv-report-counter">0 / ${MAX_DETAILS}</span>`;
-                const evidenceWrap = panel.querySelector(".nv-report-evidence");
-                (evidenceWrap || details).after(meta);
-                const counter = meta.querySelector(".nv-report-counter");
-                const updateCounter = () => { counter.textContent = `${details.value.length} / ${MAX_DETAILS}`; };
-                details.addEventListener("input", updateCounter);
-                updateCounter();
+        }
+        new MutationObserver(sync).observe(modal, {attributes:true,attributeFilter:["style","class"]});
+        sync(); modal.setAttribute("aria-hidden", String(!active()));
+        const viewport = () => { modal.style.setProperty("--nv-report-viewport", `${Math.round(window.visualViewport?.height || innerHeight)}px`); };
+        viewport(); window.visualViewport?.addEventListener("resize", viewport);
+        window.addEventListener("resize", viewport);
+        modal.addEventListener("keydown", event => {
+            if (event.key === "Escape") { event.preventDefault(); if (!submit.disabled) cancel.click(); }
+            if (event.key !== "Tab") return;
+            const items = [...panel.querySelectorAll("button,select,textarea,input,summary")].filter(el => !el.disabled && el.getClientRects().length);
+            const first = items[0], last = items.at(-1);
+            if (event.shiftKey && document.activeElement === first) {event.preventDefault(); last?.focus();}
+            else if (!event.shiftKey && document.activeElement === last) {event.preventDefault(); first?.focus();}
+        });
+        modal.addEventListener("click", event => { if (event.target === modal && !submit.disabled) cancel.click(); });
+        // Capture validation and evidence before the original submit listener runs.
+        submit.addEventListener("click", async event => {
+            if (submit.dataset.nvEvidencePrepared === "true") {delete submit.dataset.nvEvidencePrepared; return;}
+            if (!text(details.value)) {
+                event.preventDefault(); event.stopImmediatePropagation(); setFeedback("Add a short explanation so moderators know what to review.", "error"); details.focus(); return;
             }
-        }
-
-        let feedback = panel.querySelector(".nv-report-feedback");
-        if (!feedback) {
-            feedback = document.createElement("p");
-            feedback.className = "nv-report-feedback";
-            feedback.setAttribute("aria-live", "polite");
-            const actionAnchor = submit?.parentElement || close?.parentElement || null;
-            if (actionAnchor) actionAnchor.before(feedback);
-            else panel.appendChild(feedback);
-        }
-
-        const actionParent = submit?.parentElement;
-        if (!isChatModal && actionParent && actionParent !== panel) actionParent.classList.add("nv-report-action-row");
-
-        if (!panel.querySelector(".nv-report-assurance") && !isChatModal) {
-            const assurance = document.createElement("p");
-            assurance.className = "nv-report-assurance";
-            assurance.textContent = "Reports are for safety and policy review. False or retaliatory reports may be dismissed or moderated. Blocking is separate and can be used when you only want to stop contact with someone.";
-            panel.appendChild(assurance);
-        }
-
-        if (submit && details) {
-            submit.addEventListener("click", async function (event) {
-                if (submit.dataset.nvEvidencePrepared === "true") {
-                    delete submit.dataset.nvEvidencePrepared;
-                    return;
-                }
-
-                const value = text(details.value);
-                if (!value) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    feedback.textContent = "Add a short explanation so moderators know what to review.";
-                    feedback.className = "nv-report-feedback error";
-                    details.focus();
-                    return;
-                }
-
-                const evidenceInput = panel.querySelector("#nv-report-evidence-files");
-                if (evidenceInput?.files?.length) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    submit.disabled = true;
-                    feedback.textContent = "Uploading evidence securely…";
-                    feedback.className = "nv-report-feedback";
+            if (input?.files?.length) {
+                event.preventDefault(); event.stopImmediatePropagation(); submit.disabled = true; cancel.disabled = x.disabled = true;
+                setFeedback("Uploading evidence securely…");
+                try {
                     const result = await uploadEvidenceIfNeeded(panel, details, submit);
-                    submit.disabled = false;
-                    if (!result.ok) {
-                        feedback.textContent = result.message;
-                        feedback.className = "nv-report-feedback error";
-                        return;
-                    }
-                    feedback.textContent = result.token ? `Evidence attached as ${result.token}. Submitting report…` : "Submitting report…";
+                    if (!result.ok) {setFeedback(result.message, "error"); return;}
                     submit.dataset.nvEvidencePrepared = "true";
-                    submit.click();
-                    return;
-                }
-
-                feedback.textContent = "Submitting report…";
-                feedback.className = "nv-report-feedback";
-            }, true);
-        }
-
-        function closeWithExistingControl() {
-            if (close) { close.click(); return; }
-            modal.style.display = "none";
-            modal.classList.remove("open");
-        }
-        modal.addEventListener("click", event => { if (event.target === modal && !isChatModal) closeWithExistingControl(); });
+                } catch (error) {setFeedback(error?.message || "Could not upload evidence.", "error"); return;}
+                finally {submit.disabled = cancel.disabled = x.disabled = false;}
+                submit.click(); return;
+            }
+            setFeedback("Submitting report…");
+        }, true);
+        new MutationObserver(() => {cancel.disabled = x.disabled = submit.disabled;}).observe(submit,{attributes:true,attributeFilter:["disabled"]});
+    }
+    function toast(message) {
+        document.querySelector(".nv-report-toast")?.remove();
+        const el = node("div", "nv-report-toast", message); el.setAttribute("role", "status"); document.body.append(el);
+        setTimeout(() => el.remove(), 4500);
     }
 
     function setFeedback(message, type = "") {
@@ -241,11 +250,30 @@
 
     window.NullverseReporting = {
         enhance: enhanceReportModal,
+        setContext,
+        toast,
         setFeedback,
         success(message = "Report submitted. Thank you for helping keep Nullverse safe.") { setFeedback(message, "success"); },
         error(message) { setFeedback(message || "The report could not be submitted.", "error"); }
     };
 
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", enhanceReportModal, { once: true });
-    else enhanceReportModal();
+    function setupGalleryViewport() {
+        const modal = document.getElementById("gallery-report-modal") || document.getElementById("preview-report-dialog");
+        if (!modal) return;
+        const viewport = () => modal.style.setProperty("--nv-report-viewport", `${Math.round(window.visualViewport?.height || innerHeight)}px`);
+        viewport(); window.visualViewport?.addEventListener("resize", viewport); window.addEventListener("resize", viewport);
+        if (modal.id === "gallery-report-modal") {
+            let open = false, oldOverflow = "";
+            new MutationObserver(() => {
+                const next = modal.classList.contains("open");
+                if (open === next) return;
+                open = next;
+                if (open) { oldOverflow = document.body.style.overflow; document.body.style.overflow = "hidden"; }
+                else document.body.style.overflow = oldOverflow;
+            }).observe(modal,{attributes:true,attributeFilter:["class"]});
+        }
+    }
+    function init() { enhanceReportModal(); setupGalleryViewport(); }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
+    else init();
 })();

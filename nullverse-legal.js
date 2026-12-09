@@ -27,7 +27,7 @@ function ensureStyles() {
   if (document.querySelector('link[href^="legal-trust.css"]')) return;
   const link = document.createElement("link");
   link.rel = "stylesheet";
-  link.href = "legal-trust.css?v=20260907-1";
+  link.href = "legal-trust.css?v=20261209-footer1";
   document.head.appendChild(link);
 }
 
