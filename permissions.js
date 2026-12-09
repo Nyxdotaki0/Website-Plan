@@ -1,4 +1,4 @@
-import { supabase } from "./supabaseClient.js?v=20260818";
+import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 
 export async function getCurrentProfile(userId) {
     const { data, error } = await supabase

@@ -1,4 +1,4 @@
-import { supabase } from "./supabaseClient.js?v=20260818";
+import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { setupNotificationBadge } from "./notificationBadge.js?v=20260818";
 import { setupMessageBadge } from "./messageBadge.js?v=20260818";
 import {

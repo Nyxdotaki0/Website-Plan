@@ -1,4 +1,4 @@
-import { supabase } from "./supabaseClient.js?v=20260818";
+import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { NULLVERSE_CONFIG } from "./nullverse-config.js?v=20260909-phasec1";
 
 export const NULLVERSE_POLICY_VERSION = "2026-09-07-beta-1";

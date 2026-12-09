@@ -1,4 +1,4 @@
-import { supabase } from "./supabaseClient.js?v=20260818";
+import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 
 export const NULLVERSE_GUEST_FLAGS = Object.freeze({
     // Public guest browsing is production-ready but intentionally disabled

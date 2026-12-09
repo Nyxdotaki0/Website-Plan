@@ -1,6 +1,6 @@
 import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
 import { filterGuestSafeContent, showGuestActionPrompt } from "./nullverse-guest.js?v=20260907-phaseb1";
-import { supabase } from "./supabaseClient.js?v=20260818";
+import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { initNullverseShell } from "./nullverse-shell.js?v=20260821-guest1";
 import {
     bindCardInteractions,

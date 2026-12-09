@@ -51,7 +51,7 @@
         const files = [...(input?.files || [])].slice(0, 3);
         if (!files.length) return { ok: true, token: null };
 
-        const { supabase } = await import("./supabaseClient.js?v=20260818");
+        const { supabase } = await import("./supabaseClient.js?v=20261209-aegis12");
         const { data: sessionData } = await supabase.auth.getSession();
         const user = sessionData?.session?.user || null;
         if (!user?.id) return { ok: false, message: "You must be logged in to attach evidence to a report." };

@@ -1,4 +1,4 @@
-import { supabase } from "./supabaseClient.js?v=20260818";
+import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { getNullverseAccessContext, showGuestActionPrompt } from "./nullverse-guest.js?v=20260907-phaseb1";
 
 let finalState = { denied: false, access: null, route: null };
