@@ -1,3 +1,4 @@
+import {handleApi, apiError} from './api.mjs';
 import {MEDIA_ROOT, handleMedia, mediaResponse, stripMediaCookie, logMedia, artworkAssetPath, mediaEnabled} from './media.mjs';
 // Deploy as a Cloudflare Worker route, never as a standalone public origin.
 export const AI_AGENTS = /(?:^|[^a-z0-9])(?:gptbot|oai-searchbot|chatgpt-user|claudebot|claude-searchbot|claude-user|anthropic-ai|claude-web|ccbot|bytespider|perplexitybot|perplexity-user|google-cloudvertexbot|googleother|applebot-extended|meta-externalagent|meta-externalfetcher|amazonbot|cohere-ai|diffbot|imagesiftbot|omgili|petalbot|timpibot)(?:$|[^a-z0-9])/i;
@@ -5,6 +6,7 @@ export function classify(request) {
   const path = new URL(request.url).pathname.toLowerCase();
   if (path === '/robots.txt') return 'robots';
   if (AI_AGENTS.test(request.headers.get('user-agent') || '')) return 'ai_agent';
+  if (path.startsWith('/aegis-api/')) return 'api';
   if (path.startsWith(MEDIA_ROOT)) return 'media';
   if (!['GET','HEAD'].includes(request.method)) return 'pass';
   if (/\.(?:avif|webp|png|jpe?g|gif|svg|ico|bmp|tiff?)$/.test(path)) return 'media';
@@ -77,6 +79,13 @@ export async function handle(request, env, ctx, origin = fetch) {
   // CF-Connecting-IP comes from Cloudflare on an actual zone route.
   const ip = request.headers.get('cf-connecting-ip');
   if (isGateway && !ip) { logMedia("missing_visitor_ip"); return mediaResponse(503); }
+  if (kind === 'api') {
+    if (!ip || !env.AEGIS_COUNTER || !env.AEGIS_EVENT_SECRET) return apiError(503,'API rate limiter unavailable');
+    try {
+      if (!(await statefulLimit(request,env,'api',ip)).success) return apiError(429,'Too many API requests');
+    } catch { return apiError(503,'API rate limiter unavailable'); }
+    return handleApi(request,env);
+  }
   if (kind === 'page' || kind === 'media') {
     const diagnostic = new URL(request.url).hostname === 'aegis-preview.nullverse.dev';
     const log = (result) => {

@@ -1,3 +1,4 @@
+import "./aegis-api-client.js?v=20261208-api1";
 import { initializeArtworkBridge } from "./aegis-artwork-client.js?v=20261208-universal1";
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/+esm';
 
@@ -8,6 +9,7 @@ const supabaseAnonKey = 'sb_publishable_O0JPmpCSe7TDoUxotIe4aQ_4EBgEBV8';
 // Supabase JS 2.107+ removed the navigator.locks auth mutex that could
 // deadlock on suspended/mobile browser contexts.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    global: { fetch: globalThis.nullverseApiFetch },
     auth: {
         persistSession: true,
         autoRefreshToken: true,

@@ -6,7 +6,7 @@ export default worker;
 export class AegisCounter extends DurableObject {
   async fetch(request) {
     const kind = new URL(request.url).pathname;
-    if (request.method !== 'POST' || !['/page','/media','/unique'].includes(kind)) return new Response(null,{status:404});
+    if (request.method !== 'POST' || !['/page','/media','/unique','/api'].includes(kind)) return new Response(null,{status:404});
     const storage = this.ctx.storage;
     const now = Date.now();
     if(kind==='/unique'){
@@ -21,7 +21,7 @@ export class AegisCounter extends DurableObject {
     }
     const result = await storage.transaction(async () => {
       const previous = await storage.get('hits') || [];
-      const next = countWindow(previous, Date.now(), kind === '/page' ? 90 : 300);
+      const next = countWindow(previous, Date.now(), kind === '/page' ? 90 : kind === '/api' ? 240 : 300);
       if (next.success) await storage.put('hits',next.active);
       return next;
     });
