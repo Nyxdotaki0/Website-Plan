@@ -4933,7 +4933,7 @@
             ×
         </button>
 
-        <a id="gallery-lightbox-report" class="button soft nv-lightbox-report" hidden>Report Item</a>
+        <button id="gallery-lightbox-report" type="button" class="button soft nv-lightbox-report" onclick="openPreviewReport(event)" hidden>Report Item</button>
         <div class="gallery-item-image-lightbox-shell"
              onclick="event.stopPropagation()">
             <img id="gallery-item-image-lightbox-image"
@@ -4943,6 +4943,29 @@
         </div>
     </div>
 
+<style>
+#preview-report-dialog { box-sizing:border-box; width:min(480px,calc(100% - 24px)); max-height:calc(100% - 24px); overflow:auto; overscroll-behavior:contain; padding:20px; border:1px solid rgba(255,255,255,.18); border-radius:20px; background:#141419; color:#f5f5f7; font:inherit; }
+#preview-report-dialog::backdrop { background:rgba(0,0,0,.75); }
+#preview-report-dialog h2 { margin:0 0 8px; font-size:1.25rem; }
+#preview-report-dialog p { overflow-wrap:anywhere; margin:8px 0 14px; }
+#preview-report-dialog label { display:block; margin:12px 0 6px; font-size:.9rem; }
+#preview-report-dialog select,#preview-report-dialog textarea { box-sizing:border-box; width:100%; min-width:0; padding:10px; border:1px solid #53535c; border-radius:10px; background:#202027; color:#fff; font:inherit; font-size:16px; }
+#preview-report-dialog textarea { min-height:100px; resize:vertical; }
+#preview-report-dialog .modal-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+#gallery-lightbox-report[hidden] { display:none!important; }
+</style>
+<dialog id="preview-report-dialog" aria-labelledby="preview-report-title">
+ <form id="preview-report-form">
+  <h2 id="preview-report-title">Report gallery item</h2>
+  <p id="preview-report-context"></p>
+  <label for="preview-report-reason">Reason</label>
+  <select id="preview-report-reason"><option>Spam</option><option>Harassment</option><option>Hate Speech</option><option>NSFW Content</option><option>Copyright Violation</option><option>AI / Misleading Proof</option><option>Impersonation</option><option>Other</option></select>
+  <label for="preview-report-details">Additional details (required)</label>
+  <textarea id="preview-report-details" required maxlength="4000" placeholder="What should moderators review?"></textarea>
+  <p id="preview-report-status" role="status" aria-live="polite"></p>
+  <div class="modal-actions"><button type="button" class="button soft" id="preview-report-cancel">Cancel</button><button type="submit" class="button danger" id="preview-report-submit">Submit Report</button></div>
+ </form>
+</dialog>
     <div id="safety-modal" class="modal-backdrop" onclick="closeSafetyModal(event)">
         <div class="modal-card" onclick="event.stopPropagation()">
             <div class="modal-top"><div><h2 id="safety-modal-title">Content Warning</h2><p id="safety-modal-subtitle">This gallery entry has safety settings.</p></div><button class="button modal-close soft" type="button" onclick="closeSafetyModal()">×</button></div>
@@ -5134,6 +5157,7 @@
         });
 
         document.addEventListener("keydown", event => {
+            if ($("preview-report-dialog")?.open) return;
             if (event.key === "Tab" && !imagePlacementStudio && !$("safety-modal")?.classList.contains("open") && !$("item-preview-modal")?.classList.contains("open") && !$("gallery-style-modal")?.classList.contains("open") && !$("gallery-item-image-lightbox")?.classList.contains("open")) {
                 const dialog = document.querySelector("#item-modal.open .nv-gallery-dialog, #folder-modal.open .nv-gallery-dialog");
                 if (dialog) {
@@ -6089,6 +6113,58 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
             renderEverything();
         }
 
+        let previewReportTarget = null;
+        let previewReportBusy = false;
+        let previewReportOpener = null;
+        function openPreviewReport(event) {
+            event?.preventDefault();
+            event?.stopPropagation();
+            if (!currentUser) { alert("Please log in to report this gallery item."); return; }
+            const target = allItems.find(entry => entry.id === activePreviewItemId);
+            if (!target || isOwner || target.owner_id === currentUser.id || previewReportBusy) return;
+            const dialog = $("preview-report-dialog");
+            if (dialog.open) return;
+            previewReportTarget = { id: target.id, owner_id: target.owner_id || profile?.id, title: target.title, proof_type: target.proof_type, description: target.description, creator: profile?.username || profile?.display_name || "Unknown" };
+            previewReportOpener = event?.currentTarget || document.activeElement;
+            $("preview-report-form").reset();
+            $("preview-report-context").textContent = `${target.title || "Untitled item"} · ${previewReportTarget.creator}`;
+            $("preview-report-status").textContent = "";
+            dialog.showModal();
+        }
+        window.openPreviewReport = openPreviewReport;
+        $("preview-report-cancel").addEventListener("click", () => { if (!previewReportBusy) $("preview-report-dialog").close(); });
+        $("preview-report-dialog").addEventListener("cancel", event => { if (previewReportBusy) event.preventDefault(); });
+        $("preview-report-dialog").addEventListener("close", () => { previewReportTarget = null; previewReportOpener?.focus?.(); previewReportOpener = null; });
+        $("preview-report-form").addEventListener("submit", async event => {
+            event.preventDefault();
+            const target = previewReportTarget;
+            const details = $("preview-report-details").value.trim();
+            const status = $("preview-report-status");
+            if (previewReportBusy || !target || !currentUser || !target.owner_id || target.owner_id === currentUser.id) return;
+            if (!details) { status.textContent = "Please add a short note for moderators."; return; }
+            const url = `creator-gallery-item.html?id=${target.id}`;
+            const payload = { reporter_id: currentUser.id, reported_user_id: target.owner_id, report_type: "gallery_item", reason: $("preview-report-reason").value, details: `${details}\n\nGallery item ID: ${target.id}\nShowcase: ${url}\nCreator: ${target.creator}`, reported_text: `Gallery Item: ${target.title || "Untitled"}\nType: ${target.proof_type || "gallery_item"}\nCreator: ${target.creator}\nDescription: ${target.description || "No description provided."}\nURL: ${url}`, status: "open" };
+            previewReportBusy = true;
+            $("preview-report-submit").disabled = true;
+            $("preview-report-cancel").disabled = true;
+            status.textContent = "Submitting report…";
+            try {
+                let { error } = await supabase.from("reports").insert({...payload, gallery_item_id: target.id});
+                if (error && ["PGRST204", "42703"].includes(error.code) && /gallery_item_id/i.test(error.message || "")) ({error} = await supabase.from("reports").insert(payload));
+                if (error) throw error;
+                status.textContent = "Report submitted. Thank you for helping keep Nullverse safe.";
+                $("preview-report-details").value = "";
+                $("preview-report-submit").hidden = true;
+            } catch (error) {
+                status.textContent = "Could not submit report. Please try again. " + (error?.message || "");
+            } finally {
+                previewReportBusy = false;
+                $("preview-report-submit").disabled = false;
+                $("preview-report-cancel").disabled = false;
+            }
+        });
+        $("preview-report-dialog").addEventListener("close", () => { $("preview-report-submit").hidden = false; });
+
         function openItemPreview(itemId) {
             if (Date.now() - galleryDragEndedAt < 420) return;
             const item = allItems.find(i => i.id === itemId);
@@ -6112,7 +6188,7 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
             const staffControls = viewerIsGalleryStaff()
                 ? `<button class="button danger" type="button" onclick="openGalleryStaffModeration('${escapeAttr(item.id)}', event)">Moderate Item</button>`
                 : "";
-            const reportControl = !isOwner ? `<a class="button soft" href="${showcaseHref}&report=1">Report Item</a>` : "";
+            const reportControl = !isOwner ? `<button type="button" class="button soft" onclick="openPreviewReport(event)">Report Item</button>` : "";
             const showcaseControls = locked && !canBypassLockedShowcase
                 ? `<span class="button soft" aria-disabled="true" title="The creator has locked this showcase for now.">🔒 Showcase Locked</span>`
                 : `<a class="button primary" href="${showcaseHref}">${locked && canBypassLockedShowcase ? "Open Locked Showcase" : "Open Showcase"}</a>`;
@@ -6175,8 +6251,7 @@ Reason: ${escapeHtml(item.moderation_reason || "No reason provided.")}
             if (reportLink) {
                 const targetItem = allItems.find(entry => entry.id === activePreviewItemId);
                 reportLink.hidden = !targetItem || isOwner;
-                if (targetItem && !isOwner) reportLink.href = `creator-gallery-item.html?id=${encodeURIComponent(targetItem.id)}&report=1`;
-                else reportLink.removeAttribute("href");
+
             }
             lightbox.classList.add("open");
             lightbox.setAttribute("aria-hidden", "false");
