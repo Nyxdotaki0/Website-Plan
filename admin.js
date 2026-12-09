@@ -1781,9 +1781,9 @@ async function loadAegis() {
     try {
         const {data,error} = await supabase.rpc("aegis_admin_overview");
         if (error || !data) throw error || new Error("No response");
-        for (const [key,label] of [["ai_agent","AI user-agent blocks"],["page_rate","Page rate-limit blocks"],["media_rate","Media rate-limit blocks"]]) {
+        for (const [key,label] of [["ai_agent","Known AI crawler blocks"],["page_rate","Excessive page requests blocked"],["media_rate","Excessive media requests blocked"]]) {
             const tile=document.createElement("div"); const value=document.createElement("strong"); const caption=document.createElement("span");
-            value.textContent=Number(data.events?.[key] || 0).toLocaleString(); caption.textContent=label+" · recorded, 7 days"; tile.append(value,caption); metrics.append(tile);
+            value.textContent=Number(data.events?.[key] || 0).toLocaleString(); caption.textContent=label; tile.append(value,caption); metrics.append(tile);
         }
         for (const bucket of data.buckets || []) { const li=document.createElement("li"); li.textContent=bucket.name+" — "+(bucket.public?"Public: direct URL exposure":"Private: verify access policies"); buckets.append(li); }
         status.textContent=data.last_event?"Latest recorded event hour: "+new Date(data.last_event).toLocaleString():"No Worker events recorded yet. Deployment and telemetry status are unverified.";
@@ -1826,12 +1826,12 @@ async function loadAegisContentDefense() {
 async function loadAegisArtworkPilot(){
  const status=document.getElementById("aegis-artwork-status"), metrics=document.getElementById("aegis-artwork-metrics");
  if(!status||!metrics||currentRole!=="void_architect")return;
- metrics.replaceChildren();status.textContent="Checking pilot…";
+ metrics.replaceChildren();status.textContent="Checking protected artwork inventory…";
  try{
  const {data,error}=await supabase.rpc("aegis_artwork_pilot_overview");if(error||!data)throw error||Error("Unavailable");
- for(const [value,label] of [[data.bucket_private===true?"Private":"Not verified","Pilot storage"],[data.read_guard?"Installed":"Missing","Direct read guard"],[data.objects,"Pilot files"],[data.references,"Referenced items"],[data.account_only,"Account-only items"],[data.public_buckets,"Public buckets remaining"]]){
+ for(const [value,label] of [[data.bucket_private===true?"Private":"Not verified","Protected storage"],[data.read_guard?"Installed":"Missing","Direct read guard"],[data.objects,"Protected files"],[data.references,"Referenced items"],[data.account_only,"Account-only items"],[data.public_buckets,"Public buckets remaining"]]){
  const tile=document.createElement("div"),number=document.createElement("strong"),caption=document.createElement("span");number.textContent=String(value??"Unknown");caption.textContent=label;tile.append(number,caption);metrics.append(tile);
  }
  status.textContent="Configuration inventory only; verify gateway access and direct-download denial with live tests. Legacy files require a separately verified migration and public URL retirement.";
- }catch{status.textContent="Pilot migration not installed or status unavailable.";}
+ }catch{status.textContent="Protected artwork inventory unavailable. Verify the migration and your staff session.";}
 }
