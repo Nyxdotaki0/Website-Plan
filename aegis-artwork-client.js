@@ -1,4 +1,5 @@
 // Optional Stage B pilot. Legacy URL strings remain unchanged. Never save a bearer token in a URL.
+import {createSessionRecovery,installImageRecovery} from './aegis-session-recovery.mjs?v=20261209-session1';
 const ROOT='/aegis-media/';
 const ID='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const REFERENCE=new RegExp(`^${ROOT}${ID}/${ID}\\.(webp|png|jpg)$`);
@@ -14,18 +15,29 @@ export async function syncArtworkSession(session,fetcher=fetch){
  const token=guestPreview()?'':session?.access_token||'';
  try{const r=await fetcher(ROOT+'session',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(2500),headers:token?{Authorization:`Bearer ${token}`}:{}});return r.status===204;}catch{return false;}
 }
-// All versioned imports of supabaseClient share this bridge module. No auth calls inside the auth callback.
+// One bridge per page. Auth callbacks defer SDK calls to avoid auth lock re-entry.
 export function initializeArtworkBridge(client){
  if(typeof window==='undefined'||!HOSTS.has(location.hostname))return Promise.resolve(OFF);
  if(!bridgePromise)bridgePromise=(async()=>{
    const status=await artworkStatus();if(!status.enabled)return OFF;
-   let queue=Promise.resolve(false);let latest=null;
-   const enqueue=session=>{latest=session;queue=queue.catch(()=>false).then(()=>syncArtworkSession(latest));return queue;};
-   client.auth.onAuthStateChange((_event,session)=>{void enqueue(session);});
-   try{const {data}=await client.auth.getSession();await enqueue(data?.session||null);}catch{await enqueue(null);}
-   setInterval(()=>{void enqueue(latest);},240000);
-   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void enqueue(latest);});
-   window.addEventListener('pageshow',()=>{void enqueue(latest);});
+   const controller=createSessionRecovery({auth:client.auth,sync:syncArtworkSession,guest:guestPreview});
+   let eventTimer=null,events=[],imageRecovery;
+   client.auth.onAuthStateChange((event)=>{
+     events.push(event);
+     if(eventTimer===null)eventTimer=setTimeout(()=>{
+       eventTimer=null;const batch=events;events=[];
+       for(const e of batch)void controller.authEvent(e).then(ok=>{if(ok)imageRecovery?.scan();});
+     },0);
+   });
+   await controller.renew(true);
+   imageRecovery=installImageRecovery({document,origin:location.origin,recover:controller.recover});
+   const resume=()=>{if(!document.hidden)void controller.renew().then(()=>imageRecovery.scan());};
+   setInterval(resume,120000);
+   document.addEventListener('visibilitychange',resume);
+   window.addEventListener('pageshow',resume);
+   window.addEventListener('focus',resume);
+   window.addEventListener('online',resume);
+   imageRecovery.scan();
    return status;
  })();
  return bridgePromise;
