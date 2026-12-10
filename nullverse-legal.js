@@ -2,7 +2,9 @@ import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { NULLVERSE_GUEST_FLAGS, isSignedOutPublicReaderRoute } from "./nullverse-guest.js?v=20261210-launch1";
 import { getNullverseCaptcha } from "./nullverse-turnstile.js?v=20261210-email2";
 
-export const NULLVERSE_POLICY_VERSION = "2026-12-10-1";
+import { FOOTER_POLICY_VERSION, ensureLegalStyles, mountLegalFooter } from "./nullverse-legal-footer.js?v=20261210-launch3";
+
+export const NULLVERSE_POLICY_VERSION = FOOTER_POLICY_VERSION;
 export const NULLVERSE_POLICY_EFFECTIVE_DATE = "December 10, 2026";
 const ACCEPTANCE_STORAGE_KEY = `nullverse_policy_ack_${NULLVERSE_POLICY_VERSION}`;
 
@@ -13,11 +15,15 @@ const POLICY_PAGES = new Set([
   "content-policy.html", "safety.html", "contact.html"
 ]);
 
-// Only public-facing routes get a full footer. Keep private workspaces,
-// account pages, and studio grids free of extra layout children.
+// Regular pages have a legal footer regardless of the public guest gate.
+// Full-screen editing/creation workspaces are deliberately not listed.
+const REGULAR_FOOTER_PAGES = new Set([
+  "login.html", "reset-password.html", "profile-setup.html",
+  "account-settings.html", "admin.html", "dashboard.html", "notifications.html",
+  "messages.html", "chat.html", "index.html", "explore.html", "creators.html", "gallery.html"
+]);
 const GUEST_BROWSING_PAGES = new Set([
-  "index.html", "explore.html", "gallery.html", "creators.html", "profile.html",
-  "world.html", "world-additions.html", "world-comments.html", "world-qa.html",
+  "profile.html", "world.html", "world-additions.html", "world-comments.html", "world-qa.html",
   "addition.html", "character.html", "story.html", "comic.html",
   "creator-gallery.html", "creator-gallery-item.html", "literature.html",
   "literature-comments.html", "literature-qa.html"
@@ -25,7 +31,7 @@ const GUEST_BROWSING_PAGES = new Set([
 
 function shouldShowFooter() {
   const page = currentPage();
-  return page === "login.html" || POLICY_PAGES.has(page) ||
+  return REGULAR_FOOTER_PAGES.has(page) || POLICY_PAGES.has(page) ||
     isSignedOutPublicReaderRoute() ||
     (NULLVERSE_GUEST_FLAGS.publicGuestAccess && GUEST_BROWSING_PAGES.has(page));
 }
@@ -43,39 +49,12 @@ function currentPage() {
   return (location.pathname.split("/").pop() || "index.html").toLowerCase();
 }
 
-function ensureStyles() {
-  if (document.querySelector('link[href^="legal-trust.css"]')) return;
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = "legal-trust.css?v=20261210-launch2";
-  document.head.appendChild(link);
-}
-
 function injectFooter() {
-  const existing = document.querySelector(".nv-site-footer");
   if (!shouldShowFooter()) {
-    existing?.remove();
+    document.querySelector(".nv-site-footer")?.remove();
     return;
   }
-  if (existing) return;
-  const footer = document.createElement("footer");
-  footer.className = "nv-site-footer";
-  footer.setAttribute("aria-label", "Nullverse legal and trust links");
-  footer.innerHTML = `
-    <div class="nv-site-footer-inner">
-      <div class="nv-site-footer-brand">
-        <a href="index.html" aria-label="Nullverse Home"><img src="Nullverse-3.png" alt="Nullverse"></a>
-        <p>Shared-world storytelling, creator galleries, literature, comics, and community spaces.</p>
-      </div>
-      <div class="nv-site-footer-links">
-        <div class="nv-site-footer-group"><strong>Legal</strong><a href="terms.html">Terms of Service</a><a href="privacy.html">Privacy</a><a href="copyright.html">Copyright / DMCA</a></div>
-        <div class="nv-site-footer-group"><strong>Community</strong><a href="community-guidelines.html">Community Guidelines</a><a href="content-policy.html">Age & Content Policy</a><a href="safety.html">Safety Center</a></div>
-        <div class="nv-site-footer-group"><strong>Help</strong><a href="contact.html">Contact Nullverse</a><a href="contact.html?category=appeal">Moderation Appeal</a><a href="contact.html?category=security">Security Report</a></div>
-        <div class="nv-site-footer-group"><strong>Nullverse</strong><a href="login.html">Sign in</a><a href="index.html">Home</a><a href="explore.html">Explore</a></div>
-      </div>
-      <div class="nv-site-footer-bottom"><span>© ${new Date().getFullYear()} nullverse. All rights reserved.</span><span>Policy version ${escapeHtml(NULLVERSE_POLICY_VERSION)}</span></div>
-    </div>`;
-  document.body.appendChild(footer);
+  mountLegalFooter({ policyVersion: NULLVERSE_POLICY_VERSION, compact: currentPage() === "chat.html" });
 }
 
 function acceptanceKey(user) {
@@ -275,7 +254,7 @@ async function bindSupportForms() {
 }
 
 async function init() {
-  ensureStyles();
+  ensureLegalStyles();
   injectFooter();
   await bindSupportForms();
   await enforcePolicyAcceptance();
