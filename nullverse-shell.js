@@ -5,7 +5,7 @@ import {
     getNullverseAccessContext,
     installGuestInteractionGuards,
     exitArchitectGuestPreview
-} from "./nullverse-guest.js?v=20260907-phaseb1";
+} from "./nullverse-guest.js?v=20261210-launch1";
 
 const ICONS = {
     search: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.2-3.2"></path></svg>`,
@@ -120,7 +120,7 @@ function buildHeader({ page, user, profile, guestMode, guestBrandHref, guestLogi
                     </a>
                     <div class="nv-guest-header-space" aria-hidden="true"></div>
                     <div class="nv-header-actions">
-                        <a class="nv-header-button" href="${escapeHtml(guestLoginHref)}">Beta Login</a>
+                        <a class="nv-header-button" href="${escapeHtml(guestLoginHref)}">Sign in</a>
                     </div>
                 </div>
             </header>
@@ -194,7 +194,7 @@ function buildHeader({ page, user, profile, guestMode, guestBrandHref, guestLogi
                     ` : isGuest ? `
                         ${isArchitectGuestPreview ? `<span class="nv-guest-preview-pill" title="Void Architect Guest Preview">Guest Preview</span><button class="nv-header-button" type="button" data-nv-exit-guest-preview>Log In</button>` : `<a class="nv-header-button" href="login.html">Log In</a>`}
                     ` : `
-                        <a class="nv-header-button" href="login.html">Beta Login</a>
+                        <a class="nv-header-button" href="login.html">Sign in</a>
                     `}
                 </div>
             </div>

@@ -91,7 +91,7 @@
             return {
                 ok: false,
                 message: /report_evidence|report-evidence|bucket|relation|column/i.test(error?.message || "")
-                    ? "Evidence upload is not available until the Phase B Supabase migration is applied. You can remove the attachment and submit the written report now."
+                    ? "Evidence upload is temporarily unavailable. You can remove the attachment and submit the written report now."
                     : (error?.message || "Could not upload report evidence.")
             };
         }
