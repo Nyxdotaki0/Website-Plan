@@ -25792,7 +25792,17 @@
             button.disabled = true;
             errorBox.textContent = "Verifying your password…";
             const email = currentUser?.email || "";
-            const { error: authError } = await supabaseClient.auth.signInWithPassword({ email, password });
+            let authError;
+            try {
+                const { getNullverseCaptcha } = await import("./nullverse-turnstile.js?v=20261210-email2");
+                const captchaToken = await getNullverseCaptcha(errorBox);
+                if (!backdrop.isConnected) return;
+                ({ error: authError } = await supabaseClient.auth.signInWithPassword({ email, password, options: { captchaToken } }));
+            } catch (error) {
+                errorBox.textContent = error?.name === "NullverseVerificationError" ? error.message : "Password verification could not be completed. Please try again.";
+                button.disabled = false;
+                return;
+            }
             if (authError) {
                 errorBox.textContent = "Password verification failed.";
                 button.disabled = false;

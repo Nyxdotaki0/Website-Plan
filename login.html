@@ -793,6 +793,11 @@
             message.textContent = "";
         }
 
+        async function authCaptcha(anchor) {
+            const { getNullverseCaptcha } = await import("./nullverse-turnstile.js?v=20261210-email2");
+            return getNullverseCaptcha(anchor);
+        }
+
         async function signUp() {
             const email = document.getElementById("signup-email").value.trim();
             const password = document.getElementById("signup-password").value.trim();
@@ -843,11 +848,13 @@
             message.textContent = "Creating account...";
 
             try {
+                const captchaToken = await authCaptcha(document.querySelector('#signup-section button[onclick="signUp()"]'));
                 const { error } = await withTimeout(
                     supabaseClient.auth.signUp({
                         email,
                         password,
                         options: {
+                            captchaToken,
                             emailRedirectTo: getSiteRedirectUrl("profile-setup.html"),
                             data: {
                                 nullverse_policy_version: "2026-09-07-beta-1",
@@ -875,6 +882,7 @@
                                     `;
 
             } catch (error) {
+                if (error?.name === "NullverseVerificationError") { message.textContent = error.message; return; }
                 console.warn("Signup connection failed:", error);
                 message.textContent =
                     "Nullverse could not connect to its account servers. Please refresh, try again later, or switch networks.";
@@ -893,8 +901,9 @@
             message.textContent = "Logging in...";
 
             try {
+                const captchaToken = await authCaptcha(document.querySelector('#login-section button[onclick="logIn()"]'));
                 const { data, error } = await withTimeout(
-                    supabaseClient.auth.signInWithPassword({ email, password }),
+                    supabaseClient.auth.signInWithPassword({ email, password, options: { captchaToken } }),
                     8000
                 );
 
@@ -909,6 +918,7 @@
                 await routeAuthenticatedUser(data?.user || null);
 
             } catch (error) {
+                if (error?.name === "NullverseVerificationError") { message.textContent = error.message; return; }
                 console.warn("Login connection failed:", error);
                 message.textContent =
                     "Nullverse could not connect to its login servers. Please refresh, try again later, or switch networks.";
@@ -926,8 +936,10 @@
             message.textContent = "Sending reset email...";
 
             try {
+                const captchaToken = await authCaptcha(document.querySelector('#login-section button[onclick="sendPasswordReset()"]'));
                 const { error } = await withTimeout(
                     supabaseClient.auth.resetPasswordForEmail(email, {
+                        captchaToken,
                         redirectTo: getSiteRedirectUrl("reset-password.html")
                     }),
                     8000
@@ -939,11 +951,12 @@
                 }
 
                 message.innerHTML = `
-                                        Password reset email sent.<br><br>
+                                        If an account exists for this email, a password reset email will be sent.<br><br>
                                         Check your inbox and follow the reset link to create a new password.
                                     `;
 
             } catch (error) {
+                if (error?.name === "NullverseVerificationError") { message.textContent = error.message; return; }
                 console.warn("Password reset connection failed:", error);
                 message.textContent =
                     "Nullverse could not connect to its password reset servers. Please refresh, try again later, or switch networks.";
@@ -997,7 +1010,8 @@
             guestMessage.textContent = "Verifying Void Architect access...";
 
             try {
-                const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                const captchaToken = await authCaptcha(document.querySelector('#guest-architect-backdrop .guest-architect-actions'));
+                const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password, options: { captchaToken } });
                 if (error || !data?.user) {
                     guestMessage.textContent = error?.message || "Could not verify this account.";
                     return;
@@ -1014,6 +1028,7 @@
                 guestMessage.textContent = "Guest Preview ready. Opening Nullverse...";
                 window.location.replace(SAFE_RETURN_PATH || "index.html");
             } catch (error) {
+                if (error?.name === "NullverseVerificationError") { guestMessage.textContent = error.message; return; }
                 console.warn("Guest Preview verification failed:", error);
                 try { await supabaseClient.auth.signOut(); } catch { }
                 guestMessage.textContent = "Nullverse could not verify Guest Preview access. Try again.";

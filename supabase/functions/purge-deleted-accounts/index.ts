@@ -1,6 +1,5 @@
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { serviceClient } from "../_shared/common.ts";
-import { sendEmail } from "../_shared/email.ts";
 
 async function removeStorage(service, manifest) {
   const groups = new Map();
@@ -44,9 +43,7 @@ Deno.serve(async req => {
         if (manifestError) throw manifestError;
       }
 
-      let email = "";
       const { data: authUser } = await service.auth.admin.getUserById(userId);
-      email = authUser?.user?.email || "";
       if (authUser?.user) {
         const { error: deleteError } = await service.auth.admin.deleteUser(userId, false);
         if (deleteError) throw deleteError;
@@ -56,7 +53,7 @@ Deno.serve(async req => {
       await removeStorage(service, manifest);
       const { error: doneError } = await service.rpc("complete_account_deletion_job", { p_job_id: jobId });
       if (doneError) throw doneError;
-      if (email) await sendEmail(email, "Your Nullverse account was deleted", "<p>Your Nullverse account deletion has completed.</p>");
+      // The database outbox releases the completion email after the job is complete.
       results.push({ userId, status: "completed" });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
