@@ -1,14 +1,34 @@
 import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
+import { NULLVERSE_GUEST_FLAGS, isSignedOutPublicReaderRoute } from "./nullverse-guest.js?v=20261210-launch1";
 import { getNullverseCaptcha } from "./nullverse-turnstile.js?v=20261210-email2";
 
 export const NULLVERSE_POLICY_VERSION = "2026-12-10-1";
 export const NULLVERSE_POLICY_EFFECTIVE_DATE = "December 10, 2026";
 const ACCEPTANCE_STORAGE_KEY = `nullverse_policy_ack_${NULLVERSE_POLICY_VERSION}`;
 
+const confirmedAcceptances = new Set();
+
 const POLICY_PAGES = new Set([
   "terms.html", "privacy.html", "community-guidelines.html", "copyright.html",
   "content-policy.html", "safety.html", "contact.html"
 ]);
+
+// Only public-facing routes get a full footer. Keep private workspaces,
+// account pages, and studio grids free of extra layout children.
+const GUEST_BROWSING_PAGES = new Set([
+  "index.html", "explore.html", "gallery.html", "creators.html", "profile.html",
+  "world.html", "world-additions.html", "world-comments.html", "world-qa.html",
+  "addition.html", "character.html", "story.html", "comic.html",
+  "creator-gallery.html", "creator-gallery-item.html", "literature.html",
+  "literature-comments.html", "literature-qa.html"
+]);
+
+function shouldShowFooter() {
+  const page = currentPage();
+  return page === "login.html" || POLICY_PAGES.has(page) ||
+    isSignedOutPublicReaderRoute() ||
+    (NULLVERSE_GUEST_FLAGS.publicGuestAccess && GUEST_BROWSING_PAGES.has(page));
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -27,12 +47,17 @@ function ensureStyles() {
   if (document.querySelector('link[href^="legal-trust.css"]')) return;
   const link = document.createElement("link");
   link.rel = "stylesheet";
-  link.href = "legal-trust.css?v=20261210-launch1";
+  link.href = "legal-trust.css?v=20261210-launch2";
   document.head.appendChild(link);
 }
 
 function injectFooter() {
-  if (document.querySelector(".nv-site-footer")) return;
+  const existing = document.querySelector(".nv-site-footer");
+  if (!shouldShowFooter()) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return;
   const footer = document.createElement("footer");
   footer.className = "nv-site-footer";
   footer.setAttribute("aria-label", "Nullverse legal and trust links");
@@ -53,8 +78,27 @@ function injectFooter() {
   document.body.appendChild(footer);
 }
 
+function acceptanceKey(user) {
+  return `${ACCEPTANCE_STORAGE_KEY}_${user.id}`;
+}
+
+function rememberAcceptance(user) {
+  const key = acceptanceKey(user);
+  confirmedAcceptances.add(key);
+  // Browser storage is optional. A successful database write remains successful
+  // even if storage is blocked, full, or disabled.
+  try { localStorage.setItem(key, "true"); } catch {}
+}
+
+function cachedAcceptance(user) {
+  const key = acceptanceKey(user);
+  if (confirmedAcceptances.has(key)) return true;
+  try { return localStorage.getItem(key) === "true"; } catch { return false; }
+}
+
 async function recordAcceptance(user, source = "existing_user_prompt") {
   if (!user?.id) return { ok: false, reason: "no_user" };
+  if (cachedAcceptance(user)) return { ok: true };
   const payload = {
     user_id: user.id,
     policy_version: NULLVERSE_POLICY_VERSION,
@@ -66,9 +110,13 @@ async function recordAcceptance(user, source = "existing_user_prompt") {
   };
 
   try {
-    const { error } = await supabase.from("legal_acceptances").upsert(payload, { onConflict: "user_id,policy_version" });
+    // The unique (user_id, policy_version) constraint makes repeated submissions
+    // idempotent, including from two tabs. Preserve the original acceptance date.
+    const { error } = await supabase.from("legal_acceptances").upsert(payload, {
+      onConflict: "user_id,policy_version", ignoreDuplicates: true
+    });
     if (error) throw error;
-    localStorage.setItem(`${ACCEPTANCE_STORAGE_KEY}_${user.id}`, "true");
+    rememberAcceptance(user);
     return { ok: true };
   } catch (error) {
     console.warn("Legal acceptance storage is not available yet:", error?.message || error);
@@ -77,9 +125,7 @@ async function recordAcceptance(user, source = "existing_user_prompt") {
 }
 
 async function hasCurrentAcceptance(user) {
-  if (!user?.id) return true;
-  if (localStorage.getItem(`${ACCEPTANCE_STORAGE_KEY}_${user.id}`) === "true") return true;
-
+  if (!user?.id || cachedAcceptance(user)) return true;
   try {
     const { data, error } = await supabase
       .from("legal_acceptances")
@@ -89,19 +135,20 @@ async function hasCurrentAcceptance(user) {
       .maybeSingle();
     if (error) throw error;
     if (data) {
-      localStorage.setItem(`${ACCEPTANCE_STORAGE_KEY}_${user.id}`, "true");
+      rememberAcceptance(user);
       return true;
     }
     return false;
   } catch (error) {
-    // Never brick the beta if the migration has not been applied yet.
+    // Preserve the existing availability behavior: an unavailable lookup should
+    // not lock out all users or present a potentially duplicate prompt.
     console.warn("Legal acceptance lookup failed:", error?.message || error);
     return true;
   }
 }
 
 function showPolicyAcceptance(user) {
-  if (document.querySelector(".nv-policy-backdrop")) return;
+  if (cachedAcceptance(user) || document.querySelector(".nv-policy-backdrop")) return;
   const backdrop = document.createElement("div");
   backdrop.className = "nv-policy-backdrop";
   backdrop.innerHTML = `
@@ -109,7 +156,7 @@ function showPolicyAcceptance(user) {
       <p class="nv-legal-kicker">Policy Update</p>
       <h2 id="nv-policy-title">Review the Nullverse policies</h2>
       <p>To keep using Nullverse, please review the current Terms of Service and Privacy Policy. These policies also incorporate the Community Guidelines and Age & Content Policy.</p>
-      <div class="nv-policy-actions"><a href="terms.html" target="_blank" rel="noopener">Open Terms</a><a href="privacy.html" target="_blank" rel="noopener">Open Privacy</a><a href="community-guidelines.html" target="_blank" rel="noopener">Community Guidelines</a></div>
+      <div class="nv-policy-actions"><a href="terms.html" target="_blank" rel="noopener">Open Terms</a><a href="privacy.html" target="_blank" rel="noopener">Open Privacy</a><a href="community-guidelines.html" target="_blank" rel="noopener">Community Guidelines</a><a href="content-policy.html" target="_blank" rel="noopener">Age & Content Policy</a></div>
       <label class="nv-policy-check"><input id="nv-policy-confirm" type="checkbox"><span>I have reviewed and agree to the Terms of Service and acknowledge the Privacy Policy for policy version <strong>${escapeHtml(NULLVERSE_POLICY_VERSION)}</strong>.</span></label>
       <p class="nv-policy-error" aria-live="polite"></p>
       <div class="nv-policy-actions"><button type="button" class="primary" data-nv-policy-accept disabled>Agree & Continue</button><button type="button" data-nv-policy-signout>Sign Out</button></div>
@@ -118,22 +165,36 @@ function showPolicyAcceptance(user) {
   const check = backdrop.querySelector("#nv-policy-confirm");
   const accept = backdrop.querySelector("[data-nv-policy-accept]");
   const error = backdrop.querySelector(".nv-policy-error");
-  check.addEventListener("change", () => { accept.disabled = !check.checked; });
+  let saving = false;
+  function dismiss() {
+    window.removeEventListener("storage", onAcceptanceStorage);
+    backdrop.remove();
+  }
+  function onAcceptanceStorage(event) {
+    if (event.key === acceptanceKey(user) && event.newValue === "true") dismiss();
+  }
+  window.addEventListener("storage", onAcceptanceStorage);
+  check.addEventListener("change", () => { accept.disabled = saving || !check.checked; });
   accept.addEventListener("click", async () => {
+    if (saving || !check.checked) return;
+    saving = true;
+    check.disabled = true;
     accept.disabled = true;
     error.textContent = "Saving your acceptance…";
     const result = await recordAcceptance(user);
     if (result.ok) {
-      backdrop.remove();
+      dismiss();
       return;
     }
+    saving = false;
+    check.disabled = false;
     if (result.reason === "table_unavailable") {
       error.textContent = "We could not save your policy acceptance. Please try again or contact support.";
-      accept.disabled = false;
+      accept.disabled = !check.checked;
       return;
     }
     error.textContent = "Could not save your acceptance. Please try again.";
-    accept.disabled = false;
+    accept.disabled = !check.checked;
   });
   backdrop.querySelector("[data-nv-policy-signout]").addEventListener("click", async () => {
     await supabase.auth.signOut();
