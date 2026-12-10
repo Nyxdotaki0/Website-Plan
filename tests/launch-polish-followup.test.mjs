@@ -42,7 +42,7 @@ test('legal footer is never inserted in full-screen studio and editing routes ev
 });
 test('legal footer remains on login, policies, public readers and guest-browsable routes when enabled',()=>{
   for(const path of ['login','terms','privacy','community-guidelines','content-policy','copyright','contact','safety','creator-gallery','creator-gallery-item','literature'].map(x=>'/'+x+'.html')){const a=setup({path});assert.equal(a.shouldShowFooter(),true,path);a.injectFooter();assert.equal(a.footer().className,'nv-site-footer');}
-  for(const path of ['/world.html','/comic.html']){assert.equal(setup({path}).shouldShowFooter(),false);assert.equal(setup({path,guest:true}).shouldShowFooter(),true);}
+  for(const path of ['/world-additions.html','/world-comments.html','/literature-qa.html']){assert.equal(setup({path}).shouldShowFooter(),false);assert.equal(setup({path,guest:true}).shouldShowFooter(),true);}
 });
 
 test('regular pages always have the legal footer, even before public guest activation',()=>{
@@ -53,4 +53,13 @@ test('regular pages always have the legal footer, even before public guest activ
 test('chat gets a compact expandable footer and recovery loads only the DOM footer module',()=>{
   const a=setup({path:'/chat.html'}); a.injectFooter(); assert.equal(a.footer().className,'nv-site-footer nv-site-footer--chat'); assert.match(a.footer().innerHTML,/<details/); assert.match(a.footer().innerHTML,/Terms of Service/);
   const reset=readFileSync(new URL('../reset-password.html',import.meta.url),'utf8'); assert.match(reset,/import \{ mountLegalFooter \}/); assert.doesNotMatch(reset,/src="nullverse-legal\.js/); assert.doesNotMatch(reset,/class="nv-reset-footer"/);
+});
+
+test('public world, comic, literature and profile viewers always mount one shared footer, regardless of guest flag',()=>{
+  for(const guest of [false,true]) for(const name of ['world','comic','literature','profile']) {
+    const a=setup({path:'/'+name+'.html',guest});
+    assert.equal(a.shouldShowFooter(),true,name); a.injectFooter(); const first=a.footer();
+    assert.equal(first.className,'nv-site-footer'); assert.match(first.innerHTML,/Terms of Service/);
+    a.injectFooter(); assert.equal(a.footer(),first);
+  }
 });

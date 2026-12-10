@@ -2,7 +2,7 @@ import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { NULLVERSE_GUEST_FLAGS, isSignedOutPublicReaderRoute } from "./nullverse-guest.js?v=20261210-launch1";
 import { getNullverseCaptcha } from "./nullverse-turnstile.js?v=20261210-email2";
 
-import { FOOTER_POLICY_VERSION, ensureLegalStyles, mountLegalFooter } from "./nullverse-legal-footer.js?v=20261210-launch3";
+import { FOOTER_POLICY_VERSION, ensureLegalStyles, mountLegalFooter } from "./nullverse-legal-footer.js?v=20261210-launch4";
 
 export const NULLVERSE_POLICY_VERSION = FOOTER_POLICY_VERSION;
 export const NULLVERSE_POLICY_EFFECTIVE_DATE = "December 10, 2026";
@@ -20,12 +20,13 @@ const POLICY_PAGES = new Set([
 const REGULAR_FOOTER_PAGES = new Set([
   "login.html", "reset-password.html", "profile-setup.html",
   "account-settings.html", "admin.html", "dashboard.html", "notifications.html",
-  "messages.html", "chat.html", "index.html", "explore.html", "creators.html", "gallery.html"
+  "messages.html", "chat.html", "index.html", "explore.html", "creators.html", "gallery.html",
+  "world.html", "comic.html", "literature.html", "profile.html"
 ]);
 const GUEST_BROWSING_PAGES = new Set([
-  "profile.html", "world.html", "world-additions.html", "world-comments.html", "world-qa.html",
-  "addition.html", "character.html", "story.html", "comic.html",
-  "creator-gallery.html", "creator-gallery-item.html", "literature.html",
+  "world-additions.html", "world-comments.html", "world-qa.html",
+  "addition.html", "character.html", "story.html",
+  "creator-gallery.html", "creator-gallery-item.html",
   "literature-comments.html", "literature-qa.html"
 ]);
 

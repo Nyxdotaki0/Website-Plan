@@ -9,7 +9,7 @@ export function ensureLegalStyles() {
   if (document.querySelector('link[href^="legal-trust.css"]')) return;
   const link = document.createElement("link");
   link.rel = "stylesheet";
-  link.href = "legal-trust.css?v=20261210-launch3";
+  link.href = "legal-trust.css?v=20261210-launch4";
   document.head.appendChild(link);
 }
 
