@@ -306,8 +306,8 @@ export function showBetaGuestUnavailable() {
     backdrop.className = "nv-guest-modal-backdrop";
     backdrop.innerHTML = `
         <section class="nv-guest-modal" role="dialog" aria-modal="true">
-            <h2>Guest access is still in beta</h2>
-            <p>Public Guest Mode is not available yet. Nullverse is still in private beta while guest browsing is tested by the Void Architects.</p>
+            <h2>Guest access is limited</h2>
+            <p>This area requires an account. Public stories and creator galleries remain available through their public links.</p>
             <div class="nv-guest-modal-actions"><button class="primary" type="button" data-nv-guest-close>Got it</button></div>
         </section>`;
     document.body.appendChild(backdrop);

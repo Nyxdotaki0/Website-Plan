@@ -1,5 +1,5 @@
 import "./nullverse-credit.js?v=20260820-3";
-import { showAdultGuestGate } from "./nullverse-guest.js?v=20260907-phaseb1";
+import { showAdultGuestGate } from "./nullverse-guest.js?v=20261210-launch1";
 
 const DEFAULT_AVATAR = "https://placehold.co/160x160/1b1b28/ffffff?text=NV";
 const DEFAULT_COVER = "https://placehold.co/900x520/16161d/ffffff?text=Nullverse";

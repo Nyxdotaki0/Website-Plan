@@ -1,5 +1,6 @@
+import { requireStaffVerification, confirmStaffAction } from "./staff-verification.js?v=20261210-launch1";
 import { splitChatReportDetails } from "./nullverse-report-context.js?v=20261209-unified1";
-import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
+import { requireBetaAccess } from "./betaGate.js?v=20261210-launch1";
 import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { createNotification } from "./notifications.js";
 import { setupNotificationBadge } from "./notificationBadge.js";
@@ -32,10 +33,10 @@ const isStaff = Boolean(
 );
 
 if (isStaff) {
-    const { data: aal, error: aalError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aalError || aal?.currentLevel !== "aal2") {
-        const target = `mfa.html?return=${encodeURIComponent("admin.html")}`;
-        window.location.replace(target);
+    if (!(await requireStaffVerification())) {
+        const panel = document.getElementById("access-panel");
+        panel.innerHTML = '<p class="admin-empty">Staff verification is required to open this workspace.</p><button class="admin-button" type="button" id="retry-staff-verification">Verify staff session</button>';
+        document.getElementById("retry-staff-verification").addEventListener("click", () => location.reload());
         await new Promise(() => {});
     }
 }
@@ -608,7 +609,7 @@ async function openReportEvidence(report = {}) {
 
     if (error) {
         const message = String(error.message || "");
-        return toast(message.includes("report_evidence") ? "The Phase B evidence migration has not been installed yet." : message, "error");
+        return toast(message.includes("report_evidence") ? "Report evidence is temporarily unavailable." : message, "error");
     }
     if (!data) return toast("Evidence metadata could not be found for this report.", "error");
 
@@ -656,6 +657,7 @@ function getReportNote(reportId) {
 }
 
 async function updateReportStatus(report, status, { requireNote = false, skipReload = false } = {}) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = getReportNote(report.id);
     if (requireNote && !note) {
         toast("Add a resolution note before closing this case.", "error");
@@ -690,6 +692,7 @@ async function updateReportStatus(report, status, { requireNote = false, skipRel
 }
 
 async function archiveReport(report) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = getReportNote(report.id);
     const { error } = await supabase.from("reports").update({ status: "archived", archived_at: new Date().toISOString(), resolution: note || report.resolution || null }).eq("id", report.id);
     if (error) return toast(error.message, "error");
@@ -698,6 +701,7 @@ async function archiveReport(report) {
 }
 
 async function hideReportedWorld(report) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = requireCaseNote(report);
     if (!note) return;
     const world = state.reportContext.worlds.get(report.world_id);
@@ -716,6 +720,7 @@ async function hideReportedWorld(report) {
 }
 
 async function deleteReportedWorld(report) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = requireCaseNote(report);
     if (!note) return;
     const world = state.reportContext.worlds.get(report.world_id);
@@ -741,6 +746,7 @@ async function deleteReportedWorld(report) {
 }
 
 async function hideReportedAddition(report) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = requireCaseNote(report);
     if (!note) return;
     const addition = state.reportContext.additions.get(report.addition_id);
@@ -758,6 +764,7 @@ async function hideReportedAddition(report) {
 }
 
 async function hideReportedGallery(report) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = requireCaseNote(report);
     if (!note) return;
     const item = state.reportContext.gallery.get(getReportGalleryItemId(report));
@@ -775,12 +782,12 @@ async function hideReportedGallery(report) {
 }
 
 async function deleteReportedGallery(report) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = requireCaseNote(report);
     if (!note) return;
     const item = state.reportContext.gallery.get(getReportGalleryItemId(report));
     if (!item) return toast("This Gallery item could not be loaded.", "error");
-    if (!confirm(`Permanently delete "${item.title || "Untitled Gallery Item"}"? This cannot be undone.`)) return;
-    if (!confirm("This permanently removes the Gallery item record. Continue?")) return;
+    if (!(await confirmStaffAction({ title: "Delete gallery item?", detail: `${item.title || "Untitled Gallery Item"} will be permanently removed. This cannot be undone.`, reason: note, phrase: "DELETE", buttonLabel: "Delete permanently" }))) return;
 
     const result = await deleteGalleryItem(item.id, note);
     if (!result.ok) return toast(result.error?.message || "Could not delete Gallery item.", "error");
@@ -794,6 +801,7 @@ async function deleteReportedGallery(report) {
 }
 
 async function removeReportedCommunity(report) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const note = requireCaseNote(report);
     if (!note) return;
     const type = String(report.report_type || "");
@@ -827,7 +835,7 @@ async function removeReportedCommunity(report) {
         if (!messageId) return toast("This older message report does not contain a message ID. You can still moderate the account and resolve the report from the saved snapshot.", "error");
         const targetMessage = state.reportContext.messages.get(messageId);
         if (!targetMessage || String(targetMessage.sender_id) !== String(report.reported_user_id)) return toast("The message could not be verified against the reported sender.", "error");
-        if (!confirm("Remove the reported message permanently and resolve this report?")) return;
+        if (!(await confirmStaffAction({ title: "Remove reported message?", detail: "The message will be permanently removed and the report resolved.", reason: note, buttonLabel: "Remove message" }))) return;
         const deleted = await supabase.from("messages").delete().eq("id", messageId).eq("sender_id", report.reported_user_id).select("id").maybeSingle();
         result = { error: deleted.error || (!deleted.data ? new Error("No message was removed. Check staff permissions and refresh.") : null) };
         action = "message_removed";
@@ -982,6 +990,7 @@ function syncAccountActionFields() {
 }
 
 async function applyAccountModeration() {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const user = state.selectedUser;
     if (!user) return;
     const action = document.getElementById("account-action-select").value;
@@ -995,7 +1004,7 @@ async function applyAccountModeration() {
         return;
     }
     if (action === "active" && !reason) reason = "Account restored by moderation.";
-    if (action === "banned" && !confirm(`Permanently ban ${user.display_name || user.username || "this account"}?`)) return;
+    if (action === "banned" && !(await confirmStaffAction({ title: "Ban account?", detail: `${user.display_name || user.username || "This account"} will lose access until restored by moderation.`, buttonLabel: "Ban account" }))) return;
 
     let expiresAt = null;
     if (["restricted", "suspended"].includes(action)) {
@@ -1125,6 +1134,7 @@ async function handleRecoveryClick(event) {
 }
 
 async function restoreWorld(id, reason = "Restored by moderation console.") {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const { data: world, error: loadError } = await supabase.from("worlds").select("id,title,owner_id,content_type").eq("id", id).maybeSingle();
     if (loadError || !world) return toast(loadError?.message || "Creation not found.", "error");
     const { error } = await supabase.from("worlds").update({ moderation_status: "visible", moderation_reason: null }).eq("id", id);
@@ -1138,6 +1148,7 @@ async function restoreWorld(id, reason = "Restored by moderation console.") {
 }
 
 async function deleteWorldFromRecovery(id) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     if (!canPermanentlyDeleteWorlds()) return toast("Your role cannot permanently delete worlds.", "error");
     const { data: world, error: loadError } = await supabase
         .from("worlds")
@@ -1160,6 +1171,7 @@ async function deleteWorldFromRecovery(id) {
 }
 
 async function restoreAddition(id, reason = "Restored by moderation console.") {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const { data: addition, error: loadError } = await supabase.from("world_additions").select("id,title,author_id").eq("id", id).maybeSingle();
     if (loadError || !addition) return toast(loadError?.message || "Addition not found.", "error");
     const { error } = await supabase.from("world_additions").update({ moderation_status: "visible", moderation_reason: null }).eq("id", id);
@@ -1172,6 +1184,7 @@ async function restoreAddition(id, reason = "Restored by moderation console.") {
 }
 
 async function restoreGallery(id, reason = "Restored by moderation console.") {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const { data: raw, error: loadError } = await supabase.from("creator_proof_gallery").select("*").eq("id", id).maybeSingle();
     const item = normalizeGalleryItem(raw || {});
     if (loadError || !item.id) return toast(loadError?.message || "Gallery item not found.", "error");
@@ -1185,13 +1198,13 @@ async function restoreGallery(id, reason = "Restored by moderation console.") {
 }
 
 async function deleteGalleryFromRecovery(id) {
+    if (!(await requireStaffVerification())) { toast("Staff verification required. No action was applied.", "error"); return false; }
     const { data: raw } = await supabase.from("creator_proof_gallery").select("*").eq("id", id).maybeSingle();
     const item = normalizeGalleryItem(raw || {});
     if (!item.id) return toast("Gallery item not found.", "error");
-    const reason = prompt("Enter the moderation reason for permanently deleting this Gallery item.");
-    if (!reason?.trim()) return;
-    if (!confirm(`Permanently delete "${item.title || "Untitled Gallery Item"}"? This cannot be undone.`)) return;
-    if (!confirm("This permanently removes the Gallery item record and cannot be appealed after deletion. Continue?")) return;
+    const decision = await confirmStaffAction({ title: "Delete gallery item?", detail: `${item.title || "Untitled Gallery Item"} will be permanently removed. This cannot be undone.`, collectReason: true, phrase: "DELETE", buttonLabel: "Delete permanently" });
+    if (!decision) return;
+    const reason = decision.reason;
     const result = await deleteGalleryItem(id, reason.trim());
     if (!result.ok) return toast(result.error?.message || "Could not delete Gallery item.", "error");
     await writeModerationLog({ targetUserId: item.owner_id, action: "gallery_item_deleted", reason: reason.trim() });

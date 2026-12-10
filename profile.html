@@ -3823,7 +3823,7 @@
     <link rel="stylesheet" href="nullverse-shell.css?v=20260821-guest1">
     <link rel="stylesheet" href="nullverse-moderation.css?v=20261209-unified1">
     <script type="module" src="nullverse-observability.js?v=20260907-phasec1"></script>
-    <link rel="stylesheet" href="nullverse-polish.css?v=20261209-ui1">
+    <link rel="stylesheet" href="nullverse-polish.css?v=20261210-launch2">
     <link rel="stylesheet" href="nullverse-report-ui.css?v=20261209-unified1">
 </head>
 <body data-page="profile" data-nv-beta-only-user="true" data-nv-active-only="true">
@@ -3973,10 +3973,10 @@
 
     <button id="moderation-fab" class="mod-fab" onclick="toggleModerationDrawer()">🛡</button>
 
-    <div id="moderation-drawer" class="moderation-drawer">
+    <div id="moderation-drawer" class="moderation-drawer" data-action="restricted">
         <div class="drawer-top">
-            <h3 style="margin:0;">Moderation Controls</h3>
-            <button class="button secondary" onclick="toggleModerationDrawer()">X</button>
+            <div><p class="nv-staff-kicker">Staff workspace</p><h3 style="margin:0;">Moderate account</h3></div>
+            <button class="button secondary" aria-label="Close moderation" onclick="toggleModerationDrawer()">×</button>
         </div>
 
         <div id="moderation-status-display" class="drawer-card">Loading status...</div>
@@ -3986,7 +3986,8 @@
             <button class="button" onclick="toggleHistoryDrawer()">Moderation History</button>
         </div>
 
-        <div class="drawer-card">
+        <label class="nv-staff-action-label" for="nv-profile-action">Choose an action</label><select id="nv-profile-action" onchange="document.getElementById('moderation-drawer').dataset.action=this.value"><option value="restricted">Restrict account</option><option value="suspended">Suspend account</option><option value="banned">Ban account</option><option value="active">Restore account</option></select>
+        <div class="drawer-card nv-profile-action" data-action="restricted">
             <h4>Restrict Account</h4>
             <label for="restrict-duration">Duration</label>
             <select id="restrict-duration">
@@ -4003,7 +4004,7 @@
             <button class="button" onclick="applyDrawerModeration('restricted')">Apply Restriction</button>
         </div>
 
-        <div class="drawer-card">
+        <div class="drawer-card nv-profile-action" data-action="suspended">
             <h4>Suspend Account</h4>
             <label for="suspend-duration">Duration</label>
             <select id="suspend-duration">
@@ -4020,14 +4021,14 @@
             <button class="button" onclick="applyDrawerModeration('suspended')">Apply Suspension</button>
         </div>
 
-        <div class="drawer-card">
+        <div class="drawer-card nv-profile-action" data-action="banned">
             <h4>Ban Account</h4>
             <label>Reason shown to user</label>
             <input id="ban-reason" placeholder="Reason for ban...">
             <button class="button danger-button" onclick="confirmBanAccount()">Ban Account</button>
         </div>
 
-        <div class="drawer-card">
+        <div class="drawer-card nv-profile-action" data-action="active">
             <h4>Restore Account</h4>
             <button class="button" onclick="setAccountStatus('active')">Restore Account</button>
         </div>
@@ -4047,8 +4048,8 @@
     </div>
 
     <script type="module">
-        import { requireBetaAccess } from "./betaGate.js?v=20260821-guest1";
-        import { filterGuestSafeContent, showGuestProtectedPage } from "./nullverse-guest.js?v=20260907-phaseb1";
+        import { requireBetaAccess } from "./betaGate.js?v=20261210-launch1";
+        import { filterGuestSafeContent, showGuestProtectedPage } from "./nullverse-guest.js?v=20261210-launch1";
         import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
         import { createNotification } from "./notifications.js";
         import { setupNotificationBadge } from "./notificationBadge.js";
@@ -10216,7 +10217,8 @@
                 showModerationMessage("A ban reason is required.");
                 return;
             }
-            if (!confirm("Ban this account permanently? You can restore it later from moderation controls.")) return;
+            const { confirmStaffAction } = await import("./staff-verification.js?v=20261210-launch1");
+            if (!(await confirmStaffAction({ title: "Ban this account?", detail: "The account will lose access until restored by moderation.", reason, buttonLabel: "Ban account" }))) return;
             await setAccountStatus("banned", null, reason);
         };
 
@@ -10226,6 +10228,10 @@
                 return;
             }
 
+            if (!(await (await import("./staff-verification.js?v=20261210-launch1")).requireStaffVerification())) {
+                showModerationMessage("Staff verification required. No action was applied.");
+                return;
+            }
             showModerationMessage("Applying moderation action...");
 
             const { error } = await supabase.rpc("staff_moderate_user", {
@@ -10363,7 +10369,7 @@
         };
     </script>
     <script type="module" src="nullverse-shell-bootstrap.js?v=20260818"></script>
-    <script src="nullverse-reporting.js?v=20261209-unified1" defer></script>
-    <script type="module" src="nullverse-legal.js?v=20261209-footer1"></script>
+    <script src="nullverse-reporting.js?v=20261210-launch1" defer></script>
+    <script type="module" src="nullverse-legal.js?v=20261210-launch4"></script>
 </body>
 </html>

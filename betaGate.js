@@ -2,7 +2,7 @@ import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import {
     getNullverseAccessContext,
     showGuestProtectedPage
-} from "./nullverse-guest.js?v=20260907-phaseb1";
+} from "./nullverse-guest.js?v=20261210-launch1";
 
 function getAgeRoleFromBirthDate(birthDate) {
     const today = new Date();
@@ -119,16 +119,16 @@ function showBetaAccessError(email) {
                 padding:34px;
                 box-shadow:0 20px 60px rgba(0,0,0,0.35);
             ">
-                <h1 style="margin-top:0;">Beta Access Needed</h1>
+                <h1 style="margin-top:0;">Account Access Required</h1>
                 <p style="color:#c9c9d4; line-height:1.6;">
-                    This account is logged in, but the email is not currently on the Nullverse beta access list.
+                    This account is signed in, but does not currently have access.
                 </p>
                 <p style="color:#c9c9d4; line-height:1.6;">
                     Account email:<br>
                     <strong style="color:white; word-break:break-word;">${safeEmail || "Unknown email"}</strong>
                 </p>
                 <p style="color:#a8a8b8; line-height:1.6; font-size:.95rem;">
-                    If this should be a beta tester, add this exact email to the <strong>beta_access</strong> table.
+                    Contact Nullverse support if you believe this is an error.
                 </p>
                 <button onclick="localStorage.clear(); location.href='/login.html'" style="
                     margin-top:14px;
