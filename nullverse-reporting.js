@@ -2,12 +2,19 @@
    Enhances existing page-specific report submissions without replacing their entity logic. */
 (function () {
     const MAX_DETAILS = 1800;
+    const SAFETY_REASONS = [
+        ["Emergency", "Immediate danger"],
+        ["Minor Safety", "Child safety / grooming / CSAM"],
+        ["Sextortion", "Sextortion / blackmail"],
+        ["Intimate Imagery", "Intimate images shared without consent"],
+        ["Trafficking", "Trafficking / forced labor"]
+    ];
     const REPORT_REASONS = [
         ["Harassment", "Harassment / bullying"],
         ["Hate", "Hate / hateful conduct"],
         ["Threats", "Threats / stalking / violence"],
         ["NSFW Labeling", "NSFW or age-labeling problem"],
-        ["Minor Safety", "Minor safety / grooming / exploitation"],
+        ...SAFETY_REASONS,
         ["Copyright", "Copyright / stolen work"],
         ["Impersonation", "Impersonation"],
         ["Spam", "Spam / manipulation"],
@@ -42,7 +49,7 @@
         wrap.innerHTML = `
             <summary>Attach evidence (optional)</summary><label class="nv-report-file-label" for="nv-report-evidence-files" hidden>Evidence files</label>
             <input id="nv-report-evidence-files" type="file" multiple accept="image/*,.pdf,.txt,.log">
-            <small>Up to 3 files, 10 MB each. Evidence is stored privately and referenced in the report. Do not upload passwords, authentication codes, full payment-card numbers, or unrelated sensitive data.</small>`;
+            <small>Up to 3 files, 10 MB each. Evidence is stored privately and referenced in the report. Never attach intimate images, suspected child sexual abuse material, passwords, security codes or payment details.</small>`;
         details.after(wrap);
     }
 
@@ -107,6 +114,33 @@
         if (value) el.textContent = value;
         return el;
     }
+    function bindSafetyGuidance(reason, note, evidence) {
+        const original = note.textContent;
+        const update = () => {
+            const sensitive = SAFETY_REASONS.some(([value]) => value === reason.value);
+            if (evidence) {
+                evidence.hidden = sensitive;
+                if (sensitive) evidence.querySelector("input").value = "";
+            }
+            note.textContent = original;
+            if (!sensitive) return;
+            if (reason.value === "Emergency") {
+                note.textContent = "Contact local emergency services first. Staff cannot guarantee immediate intervention.";
+            } else if (reason.value === "Intimate Imagery") {
+                note.textContent = "Share the location only. If you are pictured or represent the person pictured, ";
+                const link = node("a", "", "request removal here");
+                link.href = "contact.html#intimate-removal";
+                link.target = "_blank";
+                link.rel = "noopener";
+                link.style.color = "inherit";
+                note.append(link, ".");
+            } else {
+                note.textContent = "Include usernames, links and dates if safe. Never copy or forward intimate images or suspected abuse material.";
+            }
+        };
+        reason.addEventListener("change", update);
+        return update;
+    }
     function enhanceReportModal() {
         const modal = document.getElementById("report-modal");
         if (!modal || modal.dataset.nvReportingEnhanced === "true") return;
@@ -164,6 +198,7 @@
         const shield = node("span", "", "🛡️"); shield.setAttribute("aria-hidden", "true");
         warning.append(shield, node("span", "", "False or abusive reports can slow down moderation. Use this when something genuinely needs Nullverse staff to review it."));
         body.append(warning);
+        const updateSafety = bindSafetyGuidance(reason, warning.lastElementChild, body.querySelector(".nv-report-evidence"));
         const actions = node("div", "nv-report-action-row");
         submit.type = cancel.type = "button";
         actions.append(submit, cancel); body.append(actions);
@@ -190,7 +225,7 @@
                 hint.textContent = context?.hint || ""; hint.hidden = !context?.hint;
                 clearFeedback(); details.value = ""; if (input) input.value = "";
                 body.querySelector(".nv-report-evidence")?.removeAttribute("open");
-                reason.selectedIndex = 0; updateCounter(); panel.scrollTop = 0;
+                reason.selectedIndex = 0; updateSafety(); updateCounter(); panel.scrollTop = 0;
                 requestAnimationFrame(() => { if (active() && !modal.contains(document.activeElement)) x.focus({preventScroll:true}); });
             } else {
                 if (!chat) document.body.style.overflow = previousOverflow;
@@ -208,7 +243,7 @@
         modal.addEventListener("keydown", event => {
             if (event.key === "Escape") { event.preventDefault(); if (!submit.disabled) cancel.click(); }
             if (event.key !== "Tab") return;
-            const items = [...panel.querySelectorAll("button,select,textarea,input,summary")].filter(el => !el.disabled && el.getClientRects().length);
+            const items = [...panel.querySelectorAll("button,select,textarea,input,summary,a[href]")].filter(el => !el.disabled && el.getClientRects().length);
             const first = items[0], last = items.at(-1);
             if (event.shiftKey && document.activeElement === first) {event.preventDefault(); last?.focus();}
             else if (!event.shiftKey && document.activeElement === last) {event.preventDefault(); first?.focus();}
@@ -262,6 +297,14 @@
         if (!modal) return;
         const viewport = () => modal.style.setProperty("--nv-report-viewport", `${Math.round(window.visualViewport?.height || innerHeight)}px`);
         viewport(); window.visualViewport?.addEventListener("resize", viewport); window.addEventListener("resize", viewport);
+        const reason = modal.querySelector("#gallery-report-reason, #preview-report-reason");
+        const note = modal.querySelector(".gallery-report-note span:last-child");
+        if (reason && note) {
+            for (const [value, label] of SAFETY_REASONS) reason.add(new Option(label, value));
+            const updateSafety = bindSafetyGuidance(reason, note);
+            new MutationObserver(updateSafety).observe(modal, {attributes:true, attributeFilter:["class","hidden","open"]});
+            modal.querySelector("form")?.addEventListener("reset", () => queueMicrotask(updateSafety));
+        }
         if (modal.id === "gallery-report-modal") {
             let open = false, oldOverflow = "";
             new MutationObserver(() => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source = ['../nullverse-legal-footer.js','../nullverse-legal.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace(/export (const|function) /g,'$1 ')).join('\n');
-const version = '2026-12-10-1';
+const version = '2026-12-15-1';
 const accountA = {id:'account-a'}, accountB = {id:'account-b'};
 function setup({rows=new Map(), storage=new Map(), blocked=false, guest=false, path='/dashboard.html', dbError=false}={}) {
   let writes=0, reads=0, footer=null;

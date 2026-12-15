@@ -41,6 +41,10 @@ if (isStaff) {
     }
 }
 
+const urgentReasons = ["Emergency", "Minor Safety", "Trafficking", "Sextortion", "Intimate Imagery", "Threats", "Self-Harm"];
+const urgentCategories = ["emergency", "minor-safety", "trafficking", "sextortion", "intimate-removal"];
+const activeStatuses = ["open", "under_review", "waiting_on_user"];
+
 const state = {
     activeTab: "reports",
     recoveryTab: "worlds",
@@ -226,6 +230,37 @@ function setMetric(id, value) {
     document.getElementById(id).textContent = typeof value === "number" ? formatNumber(value) : value;
 }
 
+// Fetch pending safety cases separately so the newest 250 routine items cannot bury them.
+async function loadCaseQueue(table, status, field, priorities) {
+    const recent = supabase.from(table).select("*").order("created_at", { ascending: false }).limit(250);
+    if (status !== "all") recent.eq("status", status);
+    if (status !== "all" && !activeStatuses.includes(status)) return recent;
+
+    const pending = supabase.from(table).select("*").in(field, priorities)
+        .order("created_at", { ascending: true }).limit(250);
+    if (status === "all") pending.in("status", table === "reports" ? ["open", "under_review"] : activeStatuses);
+    else pending.eq("status", status);
+
+    const [latest, urgent] = await Promise.all([recent, pending]);
+    if (latest.error) return latest;
+    if (urgent.error) {
+        toast("Priority lookup failed. Showing recent cases only. Refresh to retry.", "error");
+        return latest;
+    }
+    const unique = new Map([...latest.data, ...urgent.data].map(row => [row.id, row]));
+    function priority(row) {
+        if (!activeStatuses.includes(row.status) || !priorities.includes(row[field])) return 0;
+        if (row[field] === "Emergency" || row[field] === "emergency") return 2;
+        return 1;
+    }
+    const data = [...unique.values()].sort((a, b) => {
+        const difference = priority(b) - priority(a);
+        if (difference || !priority(a)) return difference;
+        return Date.parse(a.created_at) - Date.parse(b.created_at);
+    });
+    return { data };
+}
+
 async function loadReports() {
     const container = document.getElementById("reports-container");
     if (!canViewReports(currentPermissions)) {
@@ -236,17 +271,17 @@ async function loadReports() {
     container.innerHTML = emptyState("Loading reports…", "Collecting targets, creators, and report context.");
     const status = document.getElementById("reports-status-filter").value;
 
-    let query = supabase.from("reports").select("*").order("created_at", { ascending: false }).limit(250);
-    if (status !== "all") query = query.eq("status", status);
-
-    const { data, error } = await query;
+    const { data, error } = await loadCaseQueue("reports", status, "reason", urgentReasons);
+    if (document.getElementById("reports-status-filter").value !== status) return;
     if (error) {
         container.innerHTML = emptyState("Could not load reports", error.message);
         return;
     }
 
+    const context = await buildReportContext(data || []);
+    if (document.getElementById("reports-status-filter").value !== status) return;
     state.reports = data || [];
-    state.reportContext = await buildReportContext(state.reports);
+    state.reportContext = context;
     renderReportsFromState();
 }
 
@@ -347,6 +382,7 @@ function renderReportCard(report) {
                     <div class="admin-case-title-row">
                         <span class="admin-status-pill ${escapeAttr(status)}">${escapeHtml(status.replaceAll("_", " "))}</span>
                         <span class="admin-type-pill">${escapeHtml(typeLabel)}</span>
+                        ${!isClosed && urgentReasons.includes(report.reason) ? '<span class="admin-type-pill">Safety priority</span>' : ""}
                         <h3>${escapeHtml(target.title)}</h3>
                     </div>
                     <p class="admin-case-meta">${escapeHtml(formatDate(report.created_at))}${assigned ? ` · Assigned to ${escapeHtml(assigned.display_name || assigned.username || "staff")}` : ""}</p>
@@ -1359,9 +1395,8 @@ async function loadSupportTickets() {
     if (!container) return;
     container.innerHTML = emptyState("Loading support tickets…", "Collecting Contact & Safety submissions.");
     const status = document.getElementById("support-status-filter")?.value || "open";
-    let query = supabase.from("support_tickets").select("*").order("created_at", { ascending: false }).limit(250);
-    if (status !== "all") query = query.eq("status", status);
-    const { data, error } = await query;
+    const { data, error } = await loadCaseQueue("support_tickets", status, "category", urgentCategories);
+    if (document.getElementById("support-status-filter").value !== status) return;
     if (error) {
         const message = String(error.message || "");
         container.innerHTML = emptyState("Could not load support tickets", message.includes("support_tickets") ? "Run phase-b-supabase.sql before using the Contact ticket queue." : message);
@@ -1389,6 +1424,8 @@ function renderSupportTickets() {
 
 function renderSupportTicketCard(ticket = {}) {
     const status = String(ticket.status || "open").toLowerCase();
+    const removalPending = ticket.category === "intimate-removal" && activeStatuses.includes(status);
+    const reviewBy = removalPending ? new Date(Date.parse(ticket.created_at) + 48 * 3600000) : null;
     const evidenceCount = Array.isArray(ticket.evidence_paths) ? ticket.evidence_paths.length : 0;
     return `
         <article class="admin-case-card" data-support-ticket="${escapeAttr(ticket.id)}">
@@ -1397,6 +1434,7 @@ function renderSupportTicketCard(ticket = {}) {
                     <div class="admin-case-title-row">
                         <span class="admin-status-pill ${escapeAttr(status)}">${escapeHtml(status.replaceAll("_", " "))}</span>
                         <span class="admin-type-pill">${escapeHtml(String(ticket.category || "general").replaceAll("_", " "))}</span>
+                        ${activeStatuses.includes(status) && urgentCategories.includes(ticket.category) ? '<span class="admin-type-pill">Safety priority</span>' : ""}
                         <h3>${escapeHtml(ticket.subject || "Support request")}</h3>
                     </div>
                     <p class="admin-case-meta">${escapeHtml(formatDate(ticket.created_at))} · ${escapeHtml(ticket.reference_number || shortId(ticket.id))}</p>
@@ -1410,6 +1448,7 @@ function renderSupportTicketCard(ticket = {}) {
                         <div class="admin-case-summary"><span>Evidence</span><strong>${evidenceCount ? `${evidenceCount} private file${evidenceCount === 1 ? "" : "s"}` : "None"}</strong></div>
                         <div class="admin-case-summary"><span>Assigned</span><strong>${ticket.assigned_to ? escapeHtml(shortId(ticket.assigned_to)) : "Unassigned"}</strong></div>
                     </div>
+                    ${removalPending ? `<div class="admin-case-block"><strong>Intimate image request</strong><p>Review immediately. For a valid request, remove the material and check for identical copies within 48 hours of receipt. The 48-hour mark is ${escapeHtml(reviewBy.toLocaleString())} (local time).</p></div>` : ""}
                     <div class="admin-case-block"><strong>Message</strong><p>${escapeHtml(ticket.message || "No message supplied.")}</p></div>
                     ${ticket.resolution ? `<div class="admin-case-block"><strong>Current staff note</strong><p>${escapeHtml(ticket.resolution)}</p></div>` : ""}
                 </div>

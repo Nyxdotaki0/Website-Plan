@@ -2,10 +2,10 @@ import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 import { NULLVERSE_GUEST_FLAGS, isSignedOutPublicReaderRoute } from "./nullverse-guest.js?v=20261210-launch1";
 import { getNullverseCaptcha } from "./nullverse-turnstile.js?v=20261210-email2";
 
-import { FOOTER_POLICY_VERSION, ensureLegalStyles, mountLegalFooter } from "./nullverse-legal-footer.js?v=20261210-launch4";
+import { FOOTER_POLICY_VERSION, ensureLegalStyles, mountLegalFooter } from "./nullverse-legal-footer.js?v=20261215-safety1";
 
 export const NULLVERSE_POLICY_VERSION = FOOTER_POLICY_VERSION;
-export const NULLVERSE_POLICY_EFFECTIVE_DATE = "December 10, 2026";
+export const NULLVERSE_POLICY_EFFECTIVE_DATE = "December 15, 2026";
 const ACCEPTANCE_STORAGE_KEY = `nullverse_policy_ack_${NULLVERSE_POLICY_VERSION}`;
 
 const confirmedAcceptances = new Set();
@@ -135,7 +135,7 @@ function showPolicyAcceptance(user) {
     <section class="nv-policy-card" role="dialog" aria-modal="true" aria-labelledby="nv-policy-title">
       <p class="nv-legal-kicker">Policy Update</p>
       <h2 id="nv-policy-title">Review the Nullverse policies</h2>
-      <p>To keep using Nullverse, please review the current Terms of Service and Privacy Policy. These policies also incorporate the Community Guidelines and Age & Content Policy.</p>
+      <p>We clarified content ratings, child safety rules and consent in messages. The updated policies also explain how to request intimate image removal and when we may share safety information with authorities.</p>
       <div class="nv-policy-actions"><a href="terms.html" target="_blank" rel="noopener">Open Terms</a><a href="privacy.html" target="_blank" rel="noopener">Open Privacy</a><a href="community-guidelines.html" target="_blank" rel="noopener">Community Guidelines</a><a href="content-policy.html" target="_blank" rel="noopener">Age & Content Policy</a></div>
       <label class="nv-policy-check"><input id="nv-policy-confirm" type="checkbox"><span>I have reviewed and agree to the Terms of Service and acknowledge the Privacy Policy for policy version <strong>${escapeHtml(NULLVERSE_POLICY_VERSION)}</strong>.</span></label>
       <p class="nv-policy-error" aria-live="polite"></p>
@@ -203,6 +203,22 @@ async function enforcePolicyAcceptance() {
   }
 }
 
+function removalRequestMessage(payload) {
+  const role = payload.get("role")?.trim();
+  const location = payload.get("location")?.trim();
+  const statement = payload.get("statement")?.trim();
+  const signature = payload.get("signature")?.trim();
+  if (!role || !location || !statement || !signature) return "";
+  return [
+    "I request removal of the intimate material identified below.",
+    role,
+    "Location: " + location,
+    "The person depicted believes in good faith that this material was shared without their consent.",
+    "Circumstances: " + statement,
+    "Electronic signature: " + signature
+  ].join("\n\n");
+}
+
 async function bindSupportForms() {
   document.querySelectorAll("[data-nv-support-form]").forEach(async form => {
     if (form.dataset.bound === "true") return;
@@ -212,25 +228,40 @@ async function bindSupportForms() {
     let submitting = false;
 
     const params = new URLSearchParams(location.search);
-    const categorySelect = form.querySelector('[name="category"]');
+    const isRemoval = form.hasAttribute("data-nv-removal");
+    const submit = form.querySelector('button[type="submit"]');
+    const categorySelect = form.querySelector('select[name="category"]');
     if (categorySelect && params.get("category")) {
       const wanted = params.get("category");
       const option = [...categorySelect.options].find(item => item.value === wanted);
       if (option) categorySelect.value = wanted;
     }
 
+    submit.disabled = false;
     form.addEventListener("submit", async event => {
       event.preventDefault();
       if (submitting) return;
       const payload = new FormData(form);
       const email = String(payload.get("email") || "").trim();
       const subject = String(payload.get("subject") || "").trim();
+      if (isRemoval) {
+        const request = removalRequestMessage(payload);
+        if (!request) {
+          status.textContent = "Please complete all removal fields and sign the request.";
+          return;
+        }
+        payload.set("message", request);
+        for (const field of ["role", "location", "statement", "signature"]) payload.delete(field);
+      }
+      // An empty file input can produce a zero-byte File in multipart requests.
+      if (!form.elements.namedItem("evidence")?.files.length) payload.delete("evidence");
       const message = String(payload.get("message") || "").trim();
       if (!email || !subject || !message) {
         status.textContent = "Email, subject, and message are required.";
         return;
       }
       submitting = true;
+      submit.disabled = true;
       status.textContent = "Submitting your ticket…";
       try {
         const token = await getNullverseCaptcha(turnstileMount || status, { mount: Boolean(turnstileMount) });
@@ -243,12 +274,14 @@ async function bindSupportForms() {
         if (!data?.ok) throw new Error(data?.error || "The ticket could not be submitted.");
         const ticketRef = data.referenceNumber;
         form.reset();
-        status.textContent = `Ticket ${ticketRef} was submitted. Keep this reference number for follow-up. Nullverse aims to respond within 3–5 business days but response times are not guaranteed.`;
+        const label = isRemoval ? "Removal request" : "Ticket";
+        status.textContent = `${label} ${ticketRef} was submitted. Keep this reference number for follow-up.`;
       } catch (error) {
         console.warn("Support ticket submission failed:", error);
         status.textContent = error?.message || "The ticket could not be submitted. Please try again.";
       } finally {
         submitting = false;
+        submit.disabled = false;
       }
     });
   });
