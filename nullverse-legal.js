@@ -20,7 +20,7 @@ const POLICY_PAGES = new Set([
 const REGULAR_FOOTER_PAGES = new Set([
   "login.html", "reset-password.html", "profile-setup.html",
   "account-settings.html", "admin.html", "dashboard.html", "notifications.html",
-  "messages.html", "chat.html", "index.html", "explore.html", "creators.html", "gallery.html",
+  "messages.html", "chat.html", "index.html", "explore.html", "creators.html", "gallery.html", "premium.html",
   "world.html", "comic.html", "literature.html", "profile.html"
 ]);
 const GUEST_BROWSING_PAGES = new Set([

@@ -139,6 +139,7 @@ function buildHeader({ page, user, profile, guestMode, guestBrandHref, guestLogi
                     ${navLink("Explore", "explore.html", "explore", page)}
                     ${navLink("Creators", "creators.html", "creators", page)}
                     ${navLink("Gallery", "gallery.html", "gallery", page)}
+                    ${user ? `<a class="nv-nav-link nv-premium-nav-link${page === "premium" ? " active" : ""}" href="premium.html"${page === "premium" ? ' aria-current="page"' : ""}>Premium</a>` : ""}
                     <button class="nv-nav-link" type="button" data-nv-search-open>Search</button>
                 </nav>
 
@@ -185,6 +186,7 @@ function buildHeader({ page, user, profile, guestMode, guestBrandHref, guestLogi
                                 ${menuItem("View Profile", profileUrl(profile), ICONS.profile)}
                                 ${menuItem("My Gallery", creatorGalleryUrl(profile), ICONS.gallery)}
                                 ${menuItem("Creator Dashboard", "dashboard.html", ICONS.dashboard)}
+                                ${menuItem("Premium Membership", "premium.html", ICONS.dashboard)}
                                 ${menuItem("Account Settings", "account-settings.html", ICONS.settings)}
                                 ${isStaffProfile(profile) ? menuItem("Admin Console", "admin.html", ICONS.dashboard) : ""}
                                 <div class="nv-menu-divider"></div>
