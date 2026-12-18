@@ -1,5 +1,6 @@
 // Service-only worker. The existing database manifest determines the exact scope.
 // Never treat an unknown Auth or Storage response as a successful deletion.
+import {requireBillingCloseout} from '../_shared/billing-deletion-guard.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function fail(stage,error){const code=typeof error?.code==='string'&&/^[a-zA-Z0-9_]{1,60}$/.test(error.code)?':'+error.code:'';throw Error(stage+code);}
 function validateManifest(value){
@@ -20,6 +21,9 @@ export async function processDeletion(service,job){
  const absent=authError?.code==='user_not_found'||authError?.status===404;
  if(authError&&!absent)fail('auth_lookup',authError);
  if(!absent&&authData?.user?.id!==userId)fail('auth_lookup_unconfirmed');
+ // Preflight before any irreversible cleanup. The future provider adapter must also block new
+ // checkouts once deletion is pending; do not deploy this worker before the closeout RPC.
+ await requireBillingCloseout(service,userId);
  const rows=await manifest(service,userId);
  // Retain the original manifest for audit/retry, but only delete currently scoped objects.
  if(job.storage_manifest==null){const {data,error}=await service.rpc('set_account_deletion_manifest',{p_job_id:jobId,p_manifest:rows});if(error||data!==true)fail('manifest_save',error);}
@@ -28,6 +32,7 @@ export async function processDeletion(service,job){
  // not metadata DELETE; verify the current manifest is empty before Auth deletion.
  await removeStorage(service,rows);
  if((await manifest(service,userId)).length)fail('storage_remaining');
+ await requireBillingCloseout(service,userId);
  if(!absent){const {error}=await service.auth.admin.deleteUser(userId,false);if(error&&error.code!=='user_not_found'&&error.status!==404)fail('auth_delete',error);}
  // Completion RPC independently verifies both Auth and Storage absence.
  const {data,error}=await service.rpc('complete_account_deletion_job',{p_job_id:jobId});if(error||data!==true)fail('completion_unconfirmed',error);

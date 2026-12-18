@@ -30,11 +30,16 @@ export function validPolicyOverview(data){
     &&(data.current===null||typeof data.current?.id==='string')
     &&(data.pendingCheckout===null||typeof data.pendingCheckout?.checkout_id==='string');
 }
+export function validReadinessOverview(data){
+  return validOverview(data)&&data.mode==='processor_readiness'&&data.emailDeliveryEnabled===false
+    &&Array.isArray(data.cases)&&Array.isArray(data.deliveries)&&Array.isArray(data.notices)&&Array.isArray(data.commands)
+    &&typeof data.closeout?.safeToDelete==='boolean';
+}
 export function createLabClient(fetcher=fetch,mode='independent'){
-  if(!['independent','policy'].includes(mode))throw new Error('Unknown billing lab mode.');
-  const policy=mode==='policy';
-  const overviewPath=policy?'/rest/v1/rpc/nv_billing_policy_lab_overview':'/rest/v1/rpc/nv_billing_lab_overview';
-  const actionPath=policy?'/rest/v1/rpc/nv_billing_policy_lab_action':'/rest/v1/rpc/nv_billing_lab_action';
+  if(!['independent','policy','readiness'].includes(mode))throw new Error('Unknown billing lab mode.');
+  const policy=mode==='policy',readiness=mode==='readiness';
+  const overviewPath=readiness?'/rest/v1/rpc/nv_billing_readiness_lab_overview':policy?'/rest/v1/rpc/nv_billing_policy_lab_overview':'/rest/v1/rpc/nv_billing_lab_overview';
+  const actionPath=readiness?'/rest/v1/rpc/nv_billing_readiness_lab_action':policy?'/rest/v1/rpc/nv_billing_policy_lab_action':'/rest/v1/rpc/nv_billing_lab_action';
   let key='',token='';
   async function request(path,body,{auth=true}={}){
     if(!key||!validPublicKey(key)||auth&&!token)throw new Error('Sign in to staging first.');
@@ -61,12 +66,12 @@ export function createLabClient(fetcher=fetch,mode='independent'){
     },
     async overview(){
       const data=await request(overviewPath,{});
-      if(!(policy?validPolicyOverview(data):validOverview(data)))throw new Error('Staging isolation check failed. Lab is locked.');
+      if(!(readiness?validReadinessOverview(data):policy?validPolicyOverview(data):validOverview(data)))throw new Error('Staging isolation check failed. Lab is locked.');
       return data;
     },
     async action(command){
       const data=await request(actionPath,command);
-      if(data?.environment!=='staging'||(policy?data.mode!=='single_membership'||!['recorded','duplicate'].includes(data.outcome):!['created','updated','duplicate'].includes(data.outcome))){const e=new Error('Unexpected simulation result.');e.uncertain=true;throw e;}
+      if(data?.environment!=='staging'||(readiness?data.mode!=='processor_readiness'||!['recorded','duplicate'].includes(data.outcome):policy?data.mode!=='single_membership'||!['recorded','duplicate'].includes(data.outcome):!['created','updated','duplicate'].includes(data.outcome))){const e=new Error('Unexpected simulation result.');e.uncertain=true;throw e;}
       return data;
     },
     async signOut(){

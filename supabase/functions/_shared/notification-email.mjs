@@ -29,7 +29,9 @@ export function renderEmail(kind, details={}) {
   billing_renewal:['Premium membership renewed','Your verified subscription renewal has been recorded. Review the new membership period in Account Settings.','accounts'],
   billing_cancelled:['Premium renewal canceled','Automatic renewal has been canceled. Any remaining eligible paid access will continue through the recorded end date.','accounts'],
   billing_payment_failed:['Premium renewal issue','Your subscription renewal could not be completed. Review your membership details or contact support.','accounts'],
-  billing_expired:['Premium membership ended','Your paid membership period has ended. Your saved Premium designs remain stored, and any independent Premium grant is unaffected.','accounts']
+  billing_expired:['Premium membership ended','Your paid membership period has ended. Your saved Premium designs remain stored, and any independent Premium grant is unaffected.','accounts'],
+  billing_refunded:['Premium refund recorded','A verified refund was recorded for your Premium membership. Review your membership details or contact support.','accounts'],
+  billing_disputed:['Premium payment under review','A payment dispute was recorded for your Premium membership. Review your membership details or contact support.','accounts']
  };
  if (!Object.hasOwn(entries,kind)) throw new Error('Unknown email kind');
  const [heading,body,group]=entries[kind];

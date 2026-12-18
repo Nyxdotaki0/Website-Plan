@@ -42,15 +42,17 @@ function setup(root,admin) {
   const form=root.querySelector('form'), status=root.querySelector('[data-bm-status]');
   const subs=root.querySelector('[data-bm-subscriptions]'),events=root.querySelector('[data-bm-events]'), summary=root.querySelector('[data-bm-summary]');
   const results=root.querySelector('[data-bm-results]');
+  const closeout=element('section',undefined,'nv-bm-summary');
+  closeout.hidden=true;results.prepend(closeout);
   supabase.auth.onAuthStateChange((event,session)=>{
     const next=session?.user?.id||null;
-    if(event==='SIGNED_OUT'||(sessionUser!==undefined && next!==sessionUser)){generation++;results.hidden=true;subs.replaceChildren();events.replaceChildren();summary?.replaceChildren();status.textContent='Session changed. Reload membership details.';}
+    if(event==='SIGNED_OUT'||(sessionUser!==undefined && next!==sessionUser)){generation++;results.hidden=true;subs.replaceChildren();events.replaceChildren();summary?.replaceChildren();closeout.replaceChildren();closeout.hidden=true;status.textContent='Session changed. Reload membership details.';}
     sessionUser=next;
   });
   async function load(event) {
     if(event)event.preventDefault();
     if(busy)return;
-    busy=true;const requestGeneration=generation;form.querySelectorAll('button').forEach(b=>b.disabled=true);results.hidden=true;status.textContent='Loading billing records…';
+    busy=true;const requestGeneration=generation;form.querySelectorAll('button').forEach(b=>b.disabled=true);results.hidden=true;closeout.hidden=true;closeout.replaceChildren();status.textContent='Loading billing records…';
     try {
       if(admin){
         const {requireStaffVerification}=await import('./staff-verification.js?v=20261210-launch1');
@@ -69,6 +71,23 @@ function setup(root,admin) {
         line(summary,'Online payments','Not available');
       }
       renderSubscriptions(subs,data.subscriptions,admin);renderEvents(events,data.events);
+      // Optional v1.9 read model. Do not break v1.3 views when this migration is absent.
+      if(!admin||uid){
+        try{
+          const q=admin?supabase.rpc('nv_billing_admin_closeout_status',{p_user_id:uid}):supabase.rpc('nv_billing_my_closeout_status');
+          const {data:c,error:ce}=await q.abortSignal(AbortSignal.timeout(7000));
+          if(requestGeneration!==generation)return;
+          if(!ce&&typeof c?.safeToDelete==='boolean'&&Number.isSafeInteger(c.openCheckouts)&&Number.isSafeInteger(c.unresolvedSubscriptions)){
+            closeout.append(element('h3','Billing closeout'));
+            line(closeout,'Billing status',c.safeToDelete?'No unresolved local billing records':'Review required');
+            line(closeout,'Open checkout records',String(c.openCheckouts));
+            line(closeout,'Unresolved subscriptions',String(c.unresolvedSubscriptions));
+            closeout.append(element('p','Read-only local check. It does not cancel a provider subscription or authorize account deletion.','nv-bm-status'));
+            closeout.hidden=false;
+          }
+        }catch{}
+      }
+      if(requestGeneration!==generation)return;
       status.textContent='Loaded latest records. No live payments are enabled.';results.hidden=false;
     } catch {status.textContent='Billing records could not be loaded. Try again.';}
     finally{busy=false;form.querySelectorAll('button').forEach(b=>b.disabled=false);}
