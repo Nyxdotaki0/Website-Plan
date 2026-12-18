@@ -31,6 +31,8 @@ const GUEST_BROWSING_PAGES = new Set([
 ]);
 
 function shouldShowFooter() {
+  // The membership page must keep its legal ledger even on extensionless/rewritten URLs.
+  if (document.body?.dataset?.page === "premium") return true;
   const page = currentPage();
   return REGULAR_FOOTER_PAGES.has(page) || POLICY_PAGES.has(page) ||
     isSignedOutPublicReaderRoute() ||
