@@ -70,6 +70,8 @@ if (!isStaff) {
     adminContent.hidden = false;
     if (currentRole === "void_architect") {
         document.getElementById("aegis-tab").hidden = false;
+        document.getElementById("billing-tab").hidden = false;
+        void import("./billing-management.js?v=20261218-v13").then(m => m.mountAdminBilling()).catch(() => { document.querySelector("[data-bm-admin] [data-bm-status]").textContent = "Billing interface unavailable."; });
         document.getElementById("aegis-refresh").addEventListener("click", loadAegis);
     }
     bindInterface();
@@ -176,7 +178,7 @@ function bindModal(modalId, closeId, closer) {
 }
 
 async function switchTab(name) {
-    if (name === "aegis" && currentRole !== "void_architect") return;
+    if (["aegis","billing"].includes(name) && currentRole !== "void_architect") return;
     state.activeTab = name;
     document.querySelectorAll("[data-admin-tab]").forEach(button => button.classList.toggle("active", button.dataset.adminTab === name));
     document.querySelectorAll("[data-admin-panel]").forEach(panel => panel.classList.toggle("active", panel.dataset.adminPanel === name));
