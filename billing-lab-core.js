@@ -24,7 +24,17 @@ export function validOverview(data){
   return data?.environment==='staging'&&data.projectRef===STAGING_REF&&data.realPaymentsEnabled===false&&data.actualPremium===false
     &&Array.isArray(data.plans)&&Array.isArray(data.subscriptions)&&Array.isArray(data.events);
 }
-export function createLabClient(fetcher=fetch){
+export function validPolicyOverview(data){
+  return validOverview(data)&&data.mode==='single_membership'&&Number.isFinite(Date.parse(data.virtualNow))
+    &&Array.isArray(data.checkoutHistory)&&Array.isArray(data.commands)
+    &&(data.current===null||typeof data.current?.id==='string')
+    &&(data.pendingCheckout===null||typeof data.pendingCheckout?.checkout_id==='string');
+}
+export function createLabClient(fetcher=fetch,mode='independent'){
+  if(!['independent','policy'].includes(mode))throw new Error('Unknown billing lab mode.');
+  const policy=mode==='policy';
+  const overviewPath=policy?'/rest/v1/rpc/nv_billing_policy_lab_overview':'/rest/v1/rpc/nv_billing_lab_overview';
+  const actionPath=policy?'/rest/v1/rpc/nv_billing_policy_lab_action':'/rest/v1/rpc/nv_billing_lab_action';
   let key='',token='';
   async function request(path,body,{auth=true}={}){
     if(!key||!validPublicKey(key)||auth&&!token)throw new Error('Sign in to staging first.');
@@ -50,13 +60,13 @@ export function createLabClient(fetcher=fetch){
       }catch(e){key='';token='';throw e;}
     },
     async overview(){
-      const data=await request('/rest/v1/rpc/nv_billing_lab_overview',{});
-      if(!validOverview(data))throw new Error('Staging isolation check failed. Lab is locked.');
+      const data=await request(overviewPath,{});
+      if(!(policy?validPolicyOverview(data):validOverview(data)))throw new Error('Staging isolation check failed. Lab is locked.');
       return data;
     },
     async action(command){
-      const data=await request('/rest/v1/rpc/nv_billing_lab_action',command);
-      if(data?.environment!=='staging'||!['created','updated','duplicate'].includes(data.outcome)){const e=new Error('Unexpected simulation result.');e.uncertain=true;throw e;}
+      const data=await request(actionPath,command);
+      if(data?.environment!=='staging'||(policy?data.mode!=='single_membership'||!['recorded','duplicate'].includes(data.outcome):!['created','updated','duplicate'].includes(data.outcome))){const e=new Error('Unexpected simulation result.');e.uncertain=true;throw e;}
       return data;
     },
     async signOut(){
