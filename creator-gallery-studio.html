@@ -7069,9 +7069,51 @@
                 autosaveStatus(message, "good");
             }
 
+            // Static references preserve module-local bindings without evaluating strings.
+            const autosaveBindings = {
+                pushHistory: { get: () => pushHistory, set: value => { pushHistory = value; } },
+                addObject: { get: () => addObject, set: value => { addObject = value; } },
+                deleteSelected: { get: () => deleteSelected, set: value => { deleteSelected = value; } },
+                duplicateSelected: { get: () => duplicateSelected, set: value => { duplicateSelected = value; } },
+                toggleObjectLock: { get: () => toggleObjectLock, set: value => { toggleObjectLock = value; } },
+                toggleObjectVisibility: { get: () => toggleObjectVisibility, set: value => { toggleObjectVisibility = value; } },
+                moveLayer: { get: () => moveLayer, set: value => { moveLayer = value; } },
+                reorderDrop: { get: () => reorderDrop, set: value => { reorderDrop = value; } },
+                copyPcLayoutToMobile: { get: () => copyPcLayoutToMobile, set: value => { copyPcLayoutToMobile = value; } },
+                lockSelected: { get: () => lockSelected, set: value => { lockSelected = value; } },
+                unlockSelected: { get: () => unlockSelected, set: value => { unlockSelected = value; } },
+                showSelected: { get: () => showSelected, set: value => { showSelected = value; } },
+                hideSelected: { get: () => hideSelected, set: value => { hideSelected = value; } },
+                updateObjectField: { get: () => updateObjectField, set: value => { updateObjectField = value; } },
+                updateObjectStyle: { get: () => updateObjectStyle, set: value => { updateObjectStyle = value; } },
+                updateObjectText: { get: () => updateObjectText, set: value => { updateObjectText = value; } },
+                updateCanvasStyle: { get: () => updateCanvasStyle, set: value => { updateCanvasStyle = value; } },
+                updateCreditType: { get: () => updateCreditType, set: value => { updateCreditType = value; } },
+                updateCreditPillField: { get: () => updateCreditPillField, set: value => { updateCreditPillField = value; } },
+                updateCreditField: { get: () => updateCreditField, set: value => { updateCreditField = value; } },
+                selectCreditCreator: { get: () => selectCreditCreator, set: value => { selectCreditCreator = value; } },
+                clearCreditCreator: { get: () => clearCreditCreator, set: value => { clearCreditCreator = value; } },
+                updateObjectSolidPaint: { get: () => updateObjectSolidPaint, set: value => { updateObjectSolidPaint = value; } },
+                updateObjectGradientPaint: { get: () => updateObjectGradientPaint, set: value => { updateObjectGradientPaint = value; } },
+                updateObjectManualPaint: { get: () => updateObjectManualPaint, set: value => { updateObjectManualPaint = value; } },
+                updateObjectPaintOpacity: { get: () => updateObjectPaintOpacity, set: value => { updateObjectPaintOpacity = value; } },
+                updateCanvasSolidPaint: { get: () => updateCanvasSolidPaint, set: value => { updateCanvasSolidPaint = value; } },
+                updateCanvasGradientPaint: { get: () => updateCanvasGradientPaint, set: value => { updateCanvasGradientPaint = value; } },
+                updateCanvasManualPaint: { get: () => updateCanvasManualPaint, set: value => { updateCanvasManualPaint = value; } },
+                updateCanvasPaintOpacity: { get: () => updateCanvasPaintOpacity, set: value => { updateCanvasPaintOpacity = value; } },
+                updateSharedSolidPaint: { get: () => updateSharedSolidPaint, set: value => { updateSharedSolidPaint = value; } },
+                updateSharedGradientPaint: { get: () => updateSharedGradientPaint, set: value => { updateSharedGradientPaint = value; } },
+                updateSharedManualPaint: { get: () => updateSharedManualPaint, set: value => { updateSharedManualPaint = value; } },
+                updateSharedPaintOpacity: { get: () => updateSharedPaintOpacity, set: value => { updateSharedPaintOpacity = value; } },
+                applySharedStyle: { get: () => applySharedStyle, set: value => { applySharedStyle = value; } },
+                saveDraft: { get: () => saveDraft, set: value => { saveDraft = value; } },
+                publishLayout: { get: () => publishLayout, set: value => { publishLayout = value; } },
+            };
+
             function wrapMutation(name) {
                 try {
-                    const original = eval(name);
+                    const binding = Object.hasOwn(autosaveBindings, name) ? autosaveBindings[name] : null;
+                    const original = binding?.get();
                     if (typeof original !== "function" || original.__autosaveWrapped) return;
                     const wrapped = function autosaveMutationWrapper(...args) {
                         const result = original.apply(this, args);
@@ -7079,7 +7121,7 @@
                         return result;
                     };
                     wrapped.__autosaveWrapped = true;
-                    eval(`${name} = wrapped`);
+                    binding.set(wrapped);
                     window[name] = wrapped;
                 } catch (error) {
                     console.warn(`Could not attach Gallery Studio autosave wrapper for ${name}:`, error);
@@ -7088,7 +7130,8 @@
 
             function wrapAsyncManualSave(name, successMessage) {
                 try {
-                    const original = eval(name);
+                    const binding = Object.hasOwn(autosaveBindings, name) ? autosaveBindings[name] : null;
+                    const original = binding?.get();
                     if (typeof original !== "function" || original.__autosaveWrapped) return;
                     const wrapped = async function autosaveManualSaveWrapper(...args) {
                         autosaveStatus(name === "publishLayout" ? "Publishing..." : "Saving draft...", "saving");
@@ -7097,7 +7140,7 @@
                         return result;
                     };
                     wrapped.__autosaveWrapped = true;
-                    eval(`${name} = wrapped`);
+                    binding.set(wrapped);
                     window[name] = wrapped;
                 } catch (error) {
                     console.warn(`Could not attach Gallery Studio autosave manual wrapper for ${name}:`, error);

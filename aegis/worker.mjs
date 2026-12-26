@@ -57,7 +57,9 @@ export function countDistinctWindow(previous, now, asset, limit=120, window=3000
 }
 export async function distinctArtworkDecision(request,env,ip){
  const url=new URL(request.url), asset=artworkAssetPath(url.pathname);
- const mode=env.AEGIS_ARTWORK_DISTINCT_MODE;
+ // Opt in per host so preview enforcement can be tested without changing production.
+ const enforcedHosts=(env.AEGIS_ARTWORK_DISTINCT_ENFORCE_HOSTS||'').split(',').map(s=>s.trim());
+ const mode=enforcedHosts.includes(url.hostname)?'enforce':env.AEGIS_ARTWORK_DISTINCT_MODE;
  if(!asset||url.search||!['GET','HEAD'].includes(request.method)||!mediaEnabled(request,env)||!['observe','enforce'].includes(mode)||!(env.AEGIS_ARTWORK_DISTINCT_HOSTS||'').split(',').map(s=>s.trim()).includes(url.hostname))return true;
  try {
    if(!env.AEGIS_COUNTER||!env.AEGIS_EVENT_SECRET||!ip)throw Error('Counter unavailable');
