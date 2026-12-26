@@ -40,9 +40,7 @@ export async function createNotification({
 
     const result = await supabase
         .from("notifications")
-        .insert(payload)
-        .select()
-        .single();
+        .insert(payload);
 
     if (result.error) {
         console.error(
