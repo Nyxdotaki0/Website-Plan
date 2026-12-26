@@ -194,7 +194,7 @@ async function loadMetrics() {
         countRows("reports", query => query.eq("status", "open")),
         countRows("reports", query => query.eq("status", "under_review")),
         countRows("moderation_appeals", query => query.eq("status", "open")),
-        countRows("profiles", query => query.in("account_status", ["restricted", "suspended", "banned"])),
+        countRows("nv_staff_profiles", query => query.in("account_status", ["restricted", "suspended", "banned"])),
         countRows("worlds", query => query.eq("moderation_status", "hidden")),
         countRows("world_additions", query => query.eq("moderation_status", "hidden")),
         countRows("creator_proof_gallery", query => query.eq("moderation_status", "hidden"))
@@ -296,7 +296,7 @@ async function buildReportContext(reports) {
     const messageIds = unique(reports.map(getReportMessageId).filter(Boolean));
 
     const [profiles, worlds, additions, gallery, worldComments, additionComments, questions, messages] = await Promise.all([
-        fetchByIds("profiles", "id,username,display_name,role,role_name,account_status,moderation_reason,moderation_expires_at", profileIds),
+        fetchByIds("nv_staff_profiles", "id,username,display_name,role,role_name,account_status,moderation_reason,moderation_expires_at", profileIds),
         fetchByIds("worlds", "id,title,owner_id,summary,moderation_status,moderation_reason,content_type,visibility", worldIds),
         fetchByIds("world_additions", "id,title,author_id,summary,moderation_status,moderation_reason,world_id", additionIds),
         fetchByIds("creator_proof_gallery", "*", galleryIds),
@@ -913,7 +913,7 @@ async function loadUsers() {
     container.innerHTML = emptyState("Searching accounts…", `Looking for “${escapeHtml(search)}”.`);
 
     const { data, error } = await supabase
-        .from("profiles")
+        .from("nv_staff_profiles")
         .select("id,username,display_name,role,role_name,account_status,moderation_reason,moderation_expires_at")
         .or(`username.ilike.%${safeSearch}%,display_name.ilike.%${safeSearch}%`)
         .order("username", { ascending: true })
@@ -973,7 +973,7 @@ async function saveUserRole(userId) {
     const select = document.querySelector(`[data-role-select="${cssEscape(userId)}"]`);
     if (!select) return;
     const newRole = select.value;
-    const { data: target } = await supabase.from("profiles").select("id,role,role_name").eq("id", userId).maybeSingle();
+    const { data: target } = await supabase.from("nv_staff_profiles").select("id,role,role_name").eq("id", userId).maybeSingle();
     if (!target || getRoleName(target) === "void_architect") return toast("Void Architect roles cannot be changed from this card.", "error");
 
     const { error } = await supabase.rpc("staff_change_user_role", {
@@ -993,7 +993,7 @@ function clearUserSearch() {
 
 async function openAccountModeration(userId, prefillReason = "") {
     if (!canModerateUsers(currentPermissions)) return toast("You do not have permission to moderate accounts.", "error");
-    const { data, error } = await supabase.from("profiles").select("id,username,display_name,role,role_name,account_status,moderation_reason,moderation_expires_at").eq("id", userId).maybeSingle();
+    const { data, error } = await supabase.from("nv_staff_profiles").select("id,username,display_name,role,role_name,account_status,moderation_reason,moderation_expires_at").eq("id", userId).maybeSingle();
     if (error || !data) return toast(error?.message || "Account not found.", "error");
     if (!canModerateTarget(currentProfile, data)) return toast("Your role cannot moderate this account.", "error");
 
@@ -1087,7 +1087,7 @@ async function openAccountHistory(userId) {
     openModal("account-history-modal");
 
     const [profileResult, logsResult] = await Promise.all([
-        supabase.from("profiles").select("id,username,display_name").eq("id", userId).maybeSingle(),
+        supabase.from("nv_staff_profiles").select("id,username,display_name").eq("id", userId).maybeSingle(),
         supabase.from("moderation_logs").select("*").eq("target_user_id", userId).order("created_at", { ascending: false }).limit(100)
     ]);
 
@@ -1283,7 +1283,7 @@ async function buildAppealContext(appeals) {
     const additionIds = unique(appeals.filter(item => item.target_type === "addition").map(item => item.target_id).filter(Boolean));
     const galleryIds = unique(appeals.filter(item => item.target_type === "gallery_item").map(item => item.target_id).filter(Boolean));
     const [profiles, worlds, additions, gallery] = await Promise.all([
-        fetchByIds("profiles", "id,username,display_name", profileIds),
+        fetchByIds("nv_staff_profiles", "id,username,display_name", profileIds),
         fetchByIds("worlds", "id,title,owner_id,content_type,moderation_status,moderation_reason", worldIds),
         fetchByIds("world_additions", "id,title,author_id,moderation_status,moderation_reason", additionIds),
         fetchByIds("creator_proof_gallery", "*", galleryIds)
@@ -1531,7 +1531,7 @@ async function loadActivity() {
 
 async function renderLogs(logs, emptyMessage, searchValue = "") {
     const ids = unique(logs.flatMap(log => [log.target_user_id, log.moderator_id]).filter(Boolean));
-    const profiles = mapById(await fetchByIds("profiles", "id,username,display_name", ids));
+    const profiles = mapById(await fetchByIds("nv_staff_profiles", "id,username,display_name", ids));
     const search = normalizeSearch(searchValue);
     const filtered = search ? logs.filter(log => {
         const target = profiles.get(log.target_user_id);

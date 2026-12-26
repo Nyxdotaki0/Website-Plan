@@ -2,7 +2,7 @@ import { supabase } from "./supabaseClient.js?v=20261209-aegis12";
 
 export async function getCurrentProfile(userId) {
     const { data, error } = await supabase
-        .from("profiles")
+        .from("nv_my_profile")
         .select("id, username, display_name, role, role_name, account_status")
         .eq("id", userId)
         .single();

@@ -48,7 +48,7 @@ async function guardProtectedRoute(route) {
         if (!user) return { denied: false, access: null, route };
 
         const ownerResult = await withTimeout(
-            supabase.from("profiles").select("username").eq("id", user.id).maybeSingle(),
+            supabase.from("nv_creator_cards").select("username").eq("id", user.id).maybeSingle(),
             2500,
             "Creator privacy owner lookup"
         );
@@ -118,7 +118,7 @@ async function enforceGuestCreatorPrivacy(route, access) {
 
     if (!ownerId && route?.type === "creator_gallery" && username) {
         const { data } = await supabase
-            .from("profiles")
+            .from("nv_creator_cards")
             .select("id, username, display_name, avatar_url, profile_visibility")
             .ilike("username", username)
             .maybeSingle();
@@ -148,7 +148,7 @@ async function enforceGuestCreatorPrivacy(route, access) {
     if (!ownerId) return access;
 
     const { data: owner } = await supabase
-        .from("profiles")
+        .from("nv_creator_cards")
         .select("id, username, display_name, avatar_url, profile_visibility")
         .eq("id", ownerId)
         .maybeSingle();

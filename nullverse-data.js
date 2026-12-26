@@ -6,7 +6,7 @@ export async function loadViewerContext(userId) {
 
     const [profileResult, forwardBlocks, reverseBlocks] = await Promise.all([
         supabase
-            .from("profiles")
+            .from("nv_my_profile")
             .select("id, username, display_name, avatar_url, banner_url, bio, creator_type, profile_status, role, role_name, account_status, content_experience, blocked_content_warnings, age_role, profile_completed, age_verified, birth_date, profile_visibility, discoverable")
             .eq("id", userId)
             .maybeSingle(),
@@ -204,7 +204,7 @@ export async function fetchDiscoverCreators(limit = 10) {
     }
 
     let query = supabase
-        .from("profiles")
+        .from("nv_creator_cards")
         .select("id, username, display_name, avatar_url, banner_url, bio, creator_type, profile_status, role, role_name, account_status, profile_visibility, discoverable")
         .eq("account_status", "active")
         .not("username", "is", null);
@@ -226,7 +226,7 @@ export async function filterAccessibleCreatorItems(items = [], ownerKey = "owner
     const [{ data, error }, publicProfiles] = await Promise.all([
         supabase.rpc("nv_filter_accessible_creator_ids", { p_owner_ids: ownerIds }),
         guest
-            ? supabase.from("profiles").select("id, profile_visibility").in("id", ownerIds)
+            ? supabase.from("nv_creator_cards").select("id, profile_visibility").in("id", ownerIds)
             : Promise.resolve({ data: null, error: null })
     ]);
 
@@ -298,7 +298,7 @@ export async function attachProfiles(items, ownerKey = "owner_id") {
     if (!ids.length) return items || [];
 
     const { data } = await supabase
-        .from("profiles")
+        .from("nv_creator_cards")
         .select("id, username, display_name, avatar_url, banner_url, bio, creator_type, profile_status, account_status, profile_visibility, discoverable")
         .in("id", ids);
 

@@ -69,7 +69,7 @@ export async function isVoidArchitectSessionUser(user) {
 
     const [{ data: profile }, { data: betaAccess }] = await Promise.all([
         supabase
-            .from("profiles")
+            .from("nv_my_profile")
             .select("id, role, role_name, account_status")
             .eq("id", user.id)
             .maybeSingle(),

@@ -263,7 +263,7 @@ export async function requireBetaAccess(options = {}) {
             ),
             withRetry(
                 () => supabase
-                    .from("profiles")
+                    .from("nv_my_profile")
                     .select("id, role, account_status, moderation_expires_at, moderation_reason, profile_completed, age_verified, age_role, birth_date")
                     .eq("id", user.id)
                     .maybeSingle(),

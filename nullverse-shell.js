@@ -61,7 +61,7 @@ export async function initNullverseShell(options = {}) {
 
     if (user && !profile) {
         const { data } = await supabase
-            .from("profiles")
+            .from("nv_my_profile")
             .select("id, username, display_name, avatar_url, role, role_name, account_status")
             .eq("id", user.id)
             .maybeSingle();

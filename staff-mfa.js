@@ -114,7 +114,7 @@ async function initialize() {
     location.replace(`login.html?next=${encodeURIComponent(`mfa.html?return=${encodeURIComponent(returnTo)}`)}`);
     return;
   }
-  const { data: profile, error: profileError } = await supabase.from("profiles")
+  const { data: profile, error: profileError } = await supabase.from("nv_my_profile")
     .select("id,role,role_name,account_status")
     .eq("id", user.id).maybeSingle();
   if (profileError) throw profileError;

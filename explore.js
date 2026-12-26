@@ -234,7 +234,7 @@ async function attachLikeCounts(items) {
 async function searchCreatorIds(search) {
     const safe = sanitizeTerm(search);
     let query = supabase
-        .from("profiles")
+        .from("nv_creator_cards")
         .select("id")
         .or(`username.ilike.%${safe}%,display_name.ilike.%${safe}%`);
     if (isGuest) query = query.eq("profile_visibility", "public");

@@ -109,7 +109,7 @@ let pendingWarningCard = null;
 async function refreshGalleryViewerContext() {
     if (isGuest) return false;
     const { data: profile, error } = await supabase
-        .from("profiles")
+        .from("nv_my_profile")
         .select("id, username, display_name, avatar_url, role, account_status, content_experience, blocked_content_warnings, age_role")
         .eq("id", currentUser.id)
         .maybeSingle();
