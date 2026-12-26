@@ -10507,7 +10507,7 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
             item = null;
 
             const attempts = [
-                async () => supabase.from("creator_proof_gallery").select("*").eq("id", itemId).maybeSingle(),
+                async () => supabase.from(viewerIsGalleryStaff() ? "creator_proof_gallery" : "nv_safe_gallery_cards").select("*").eq("id", itemId).maybeSingle(),
                 async () => supabase.from("public_creator_gallery_items").select("*").eq("id", itemId).maybeSingle()
             ];
 
@@ -10771,7 +10771,7 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
             ownerLayoutRow = null;
             if (!item?.id) return;
 
-            let publicLayoutLoaded = false;
+
 
             /*
                Public visitors use a narrowly scoped RPC that returns only the
@@ -10787,7 +10787,7 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
 
                 if (!error && data) {
                     layoutBundle = data;
-                    publicLayoutLoaded = true;
+
                 }
 
                 if (error) {
@@ -10797,30 +10797,7 @@ ${sessionStorage.getItem("nullverse_architect_guest_preview") === "true" ? `<but
                 console.warn("Public gallery layout RPC lookup failed:", error);
             }
 
-            /*
-               Compatibility fallback for deployments where the SQL migration has
-               not reached Supabase yet. Once the RPC exists, this branch is not used.
-            */
-            if (!publicLayoutLoaded) {
-                try {
-                    const { data, error } = await supabase
-                        .from("public_creator_gallery_item_layouts")
-                        .select("published_layout_json")
-                        .eq("gallery_item_id", item.id)
-                        .maybeSingle();
-
-                    if (!error && data?.published_layout_json) {
-                        layoutBundle = data.published_layout_json;
-                    }
-
-                    if (error) {
-                        console.warn("Legacy public gallery layout lookup skipped:", error.message || error);
-                    }
-                } catch (error) {
-                    console.warn("Legacy public gallery layout lookup failed:", error);
-                }
-            }
-
+            // A denied or unavailable public layout stays unavailable.
             if (currentUser?.id === item.owner_id) {
                 try {
                     const { data: own, error } = await supabase

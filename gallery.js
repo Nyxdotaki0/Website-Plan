@@ -209,17 +209,6 @@ async function openRandomGallery() {
         if (!choices.length) choices = [...byOwner.values()];
 
         let selected = choices[Math.floor(Math.random() * choices.length)];
-        if (!selected) {
-            const { data, error } = await supabase.rpc("nv_random_gallery_owner", {
-                p_search: state.search || null,
-                p_age_rating: state.ageRating || null,
-                p_proof_type: state.proofType || null,
-                p_exclude_ids: recentOwners
-            });
-            if (error) throw error;
-            selected = Array.isArray(data) ? data[0] : data;
-        }
-
         if (!selected?.username) throw new Error("No accessible creator galleries match the current filters.");
         rememberRandomGalleryOwner(selected.owner_id);
         window.location.href = `creator-gallery.html?user=${encodeURIComponent(selected.username)}`;

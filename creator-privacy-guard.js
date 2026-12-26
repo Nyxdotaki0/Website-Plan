@@ -138,7 +138,7 @@ async function enforceGuestCreatorPrivacy(route, access) {
 
     if (!ownerId && route?.type === "gallery_item" && route?.contentId) {
         const { data } = await supabase
-            .from("creator_proof_gallery")
+            .from("nv_safe_gallery_cards")
             .select("owner_id")
             .eq("id", route.contentId)
             .maybeSingle();

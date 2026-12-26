@@ -111,7 +111,7 @@ export async function fetchGalleryFeed(mode = "trending", limit = 12, offset = 0
     }
 
     let query = supabase
-        .from("creator_proof_gallery")
+        .from("nv_safe_gallery_cards")
         .select("*")
         .eq("visibility", "public")
         .in("moderation_status", ["approved", "visible"])
@@ -138,7 +138,7 @@ async function hydrateGalleryPreviewMedia(rows = []) {
     if (!ids.length) return safeRows;
 
     let result = await supabase
-        .from("creator_proof_gallery")
+        .from("nv_safe_gallery_cards")
         .select("id, image_url, image_placement, image_credit_type, image_credit_name, image_credit_url, image_credit_note, image_credit_nullverse_username, updated_at")
         .in("id", ids);
 
@@ -146,7 +146,7 @@ async function hydrateGalleryPreviewMedia(rows = []) {
     // feed alive and fall back to the older media-only projection.
     if (result.error) {
         result = await supabase
-            .from("creator_proof_gallery")
+            .from("nv_safe_gallery_cards")
             .select("id, image_url, image_placement, updated_at")
             .in("id", ids);
     }
@@ -155,7 +155,7 @@ async function hydrateGalleryPreviewMedia(rows = []) {
     // URL so a newly replaced preview never remains stale.
     if (result.error) {
         result = await supabase
-            .from("creator_proof_gallery")
+            .from("nv_safe_gallery_cards")
             .select("id, image_url, updated_at")
             .in("id", ids);
     }
